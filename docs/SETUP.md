@@ -70,3 +70,22 @@ npm run setup
 ## תוכנית חינמית
 
 חשבון Railway חדש מתחיל ב-30 ימי ניסיון. כשהם נגמרים השירות נעצר, והמשתמש צריך לבחור **Free** בעמוד התוכניות ולפרוס מחדש. כדאי להציע לו תזכורת.
+
+## עדכון עותק קיים מהתבנית
+
+כשהמשתמש מבקש לעדכן, עובדים מתוך המאגר הפרטי שלו, כשאין בו שינויים שלא נשמרו:
+
+```bash
+git remote add template https://github.com/yuval2231/household-expenses-template.git
+git fetch template
+git diff --stat HEAD template/main
+```
+
+אם `template` כבר קיים, מדלגים על השורה הראשונה. מסבירים למשתמש מה השתנה. אם יש במאגר שלו שינויים משלו, שומרים עליהם וממזגים ידנית. אם אין:
+
+```bash
+git checkout template/main -- .
+npm ci --ignore-scripts && npm test
+```
+
+אם הבדיקות עוברות, ורק באישור המשתמש, עושים commit ו-push ל-`main`. Railway פורס את הגרסה לבד. הנתונים והסיסמאות נשארים ב-Railway ולא מושפעים. בסוף בודקים את `/healthz`.

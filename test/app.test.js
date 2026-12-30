@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDb, materializeRecurring } from '../src/db.js';
 import { createSync, saveAccounts } from '../src/sync.js';
 import { createApp } from '../src/app.js';
-import { guessKey, normalizeMerchant } from '../src/categorize.js';
+import { guessKey, normalizeMerchant, pickCategory } from '../src/categorize.js';
 import { isCardBill } from '../src/companies.js';
 import { decrypt, encrypt } from '../src/crypto.js';
 import { configErrors } from '../src/config.js';
@@ -72,6 +75,43 @@ test('זיהוי קטגוריות', () => {
   const cases = { 'סופר-פארם דיזנגוף': 'health', 'שופרסל דיל': 'groceries', 'WOLT': 'dining', 'מחסני חשמל': 'shopping', 'חברת החשמל': 'bills', 'שלומי עיצובים': null, 'הראל ביטוח': 'insurance', 'פז יילו': 'transport' };
   for (const [name, key] of Object.entries(cases)) assert.equal(guessKey(name), key, name);
   assert.equal(normalizeMerchant('הפניקס ביטוח 1234567'), normalizeMerchant('הפניקס  ביטוח 7654321'));
+});
+
+test('זיהוי לפי רשת, אחר כך ענף, אחר כך מילה כללית', () => {
+  const cases = [
+    ['ד"ר כהן יוסי', '', 'health'], ['ג\'פניקה', '', 'dining'], ['WOLT MARKET', '', 'groceries'], ['YES PLANET', '', 'leisure'], ['yes', '', 'bills'],
+    ['AMAZON PRIME', '', 'subscriptions'], ['AMAZON MKTPLACE', '', 'shopping'], ['חניון עזריאלי', '', 'transport'],
+    ['שלומי', 'מזון וצריכה', 'groceries'], ['שלומי', 'דלק, חשמל וגז', 'transport'], ['אמישראגז', 'דלק, חשמל וגז', 'bills'], ['שלומי', 'שונות', null],
+    ['בר השרון', 'אופנה', 'shopping'], ['סופר-פארם', 'מזון וצריכה', 'health'],
+    // לא מנחשים כשאין סימן
+    ['DAVIS LTD', '', null], ['CHANEL ALON', '', null], ['ברק לוי', '', null], ['BIT העברה', '', null],
+  ];
+  for (const [name, hint, key] of cases) assert.equal(guessKey(name, hint), key, `${name} / ${hint}`);
+});
+
+test('בחירה לסניף אחד חלה על סניפים אחרים, ולא על עסק אחר באותה עיר', () => {
+  const keys = new Map([['dining', 3]]);
+  const rule = (merchant, category_id, amount = null) => ({ merchant: normalizeMerchant(merchant), category_id, amount });
+  const pick = (name, rules) => pickCategory({ merchant: normalizeMerchant(name), description: name, amount: 50 }, rules, keys).categoryId;
+  assert.equal(pick('נגריית אורן חיפה', [rule('נגריית אורן תל אביב', 7)]), 7);
+  assert.equal(pick('תל אביב הפקות', [rule('תל אביב נגרות', 7)]), null);
+  assert.equal(pick('PAYPAL *BOB', [rule('PAYPAL', 7)]), null);
+  assert.equal(pick('נגריית אורן חיפה', [rule('נגריית אורן יפו', 7), rule('נגריית אורן עכו', 8)]), null);
+  assert.equal(pick('נגריית אורן חיפה', [rule('נגריית אורן יפו', 7, 50)]), null);
+});
+
+test('שיפור בזיהוי חל בהפעלה על עסקאות קיימות, ולא על בחירה ידנית', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'expenses-'));
+  const db = openDb(dir);
+  const add = db.prepare("INSERT INTO transactions (uid, source, date, description, merchant, amount, category_id, category_by) VALUES (?, 'manual', '2026-12-01', 'NETFLIX', 'NETFLIX', 50, ?, ?)");
+  add.run('a', null, 'auto');
+  add.run('b', 1, 'manual');
+  db.close();
+  const again = openDb(dir);
+  const id = again.prepare("SELECT id FROM categories WHERE key = 'subscriptions'").get().id;
+  assert.deepEqual(again.prepare('SELECT category_id AS c FROM transactions ORDER BY uid').all().map((t) => t.c), [id, 1]);
+  again.close();
+  rmSync(dir, { recursive: true });
 });
 
 test('הדוגמה מההקלטה: 97 ש"ח מהפניקס לקטגוריה אחרת, גם בחודשים הבאים', async () => {

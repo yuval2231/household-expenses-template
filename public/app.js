@@ -238,7 +238,7 @@ function editTx(t) {
     <p class="muted"><span class="num">${amountText(t)}</span> · ${dayName(t.date)} · ${source(t)}${foreign && t.amount !== null ? ` · במקור ${t.original_amount} ${t.original_currency}` : ''}${t.memo ? html`<br>${t.memo}` : ''}</p>
     <label class="field">קטגוריה${catSelect(t.category_id)}</label>${newCat}
     <fieldset><legend>על מה להחיל את הקטגוריה</legend>
-      <label class="check"><input type="radio" name="scope" value="merchant" checked><span>כל החיובים מבית העסק, גם בעתיד${similar > 1 ? ` (${similar} עד היום)` : ''}</span></label>
+      <label class="check"><input type="radio" name="scope" value="merchant" checked><span>כל החיובים מבית העסק ומסניפים שלו, גם בעתיד${similar > 1 ? ` (${similar} עד היום)` : ''}</span></label>
       ${t.amount !== null && html`<label class="check"><input type="radio" name="scope" value="amount"><span>רק חיובים ממנו בסביבות <span class="num">${moneyExact(Math.abs(t.amount))}</span>, גם בעתיד</span></label>`}
       <label class="check"><input type="radio" name="scope" value="one"><span>רק העסקה הזאת</span></label></fieldset>
     ${!solo() && html`<label class="field">של מי ההוצאה<select name="owner">${cardOwner && html`<option value="" ${t.own_owner === null ? 'selected' : ''}>לפי הכרטיס (${ownerName(cardOwner)})</option>`}${owners().map((o) => html`<option value="${o.id}" ${t.own_owner === o.id ? 'selected' : ''}>${o.name}</option>`)}</select></label>`}

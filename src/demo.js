@@ -63,5 +63,5 @@ export function seedDemo(db) {
   const { lastInsertRowid } = run("INSERT INTO categories (name, color) VALUES ('אמא', '#8A5A78')");
   const merchant = normalizeMerchant('הפניקס ביטוח');
   run('INSERT INTO rules (merchant, amount, category_id) VALUES (?, 97, ?)', merchant, lastInsertRowid);
-  recategorize(db, merchant);
+  recategorize(db);
 }

@@ -62,7 +62,7 @@ export function createApi(db, config, sync) {
       rules: all('SELECT * FROM rules ORDER BY id DESC'),
       recurring: all('SELECT * FROM recurring ORDER BY id'),
       transactions: all(`SELECT t.id, t.source, t.card_id, t.date, t.description, t.merchant, t.amount,
-        t.original_amount, t.original_currency, t.installment, t.installments, t.memo, t.category_id, t.category_by,
+        t.original_amount, t.original_currency, t.installment, t.installments, t.memo, t.hint, t.category_id, t.category_by,
         t.note, t.excluded, t.owner AS own_owner, COALESCE(t.owner, c.owner, 'shared') AS owner
         FROM transactions t LEFT JOIN cards c ON c.id = t.card_id ORDER BY t.date DESC, t.id DESC`),
     };
@@ -106,10 +106,9 @@ export function createApi(db, config, sync) {
   on('delete', '/categories/:id', (_b, p) => {
     const c = row('categories', p.id);
     transact(db, () => {
-      const merchants = all('SELECT DISTINCT merchant FROM transactions WHERE category_id = ?', c.id);
       run("UPDATE transactions SET category_by = 'auto' WHERE category_id = ?", c.id);
       run('DELETE FROM categories WHERE id = ?', c.id);
-      merchants.forEach((m) => recategorize(db, m.merchant));
+      recategorize(db);
     });
   });
 
@@ -189,14 +188,14 @@ export function createApi(db, config, sync) {
       run('DELETE FROM rules WHERE merchant = ? AND amount IS ?', t.merchant, value);
       run('INSERT INTO rules (merchant, amount, category_id) VALUES (?, ?, ?)', t.merchant, value, id);
       run("UPDATE transactions SET category_by = 'rule' WHERE id = ?", t.id);
-      recategorize(db, t.merchant);
+      recategorize(db);
     });
   });
   on('delete', '/rules/:id', (_b, p) => {
     const r = row('rules', p.id);
     transact(db, () => {
       run('DELETE FROM rules WHERE id = ?', r.id);
-      recategorize(db, r.merchant);
+      recategorize(db);
     });
   });
 

@@ -42,6 +42,8 @@ export function openDb(dir) {
   }
   // ייבוא שנקטע באמצע בגלל הפעלה מחדש
   db.exec("UPDATE connections SET status = 'error', error = 'הייבוא נקטע. אפשר לנסות שוב.' WHERE status IN ('syncing', 'queued')");
+  // כדי ששיפור בזיהוי יחול גם על עסקאות שכבר נשמרו
+  transact(db, () => recategorize(db));
   return db;
 }
 
@@ -63,14 +65,13 @@ export function categorizer(db) {
   return (tx) => pickCategory(tx, rules, keys);
 }
 
-/** מחשב מחדש קטגוריות של בית עסק. בחירה ידנית לעסקה בודדת לא משתנה. */
-export function recategorize(db, merchant) {
+/** מחשב מחדש את הקטגוריות. בחירה ידנית לעסקה בודדת לא משתנה. */
+export function recategorize(db) {
   const pick = categorizer(db);
   const set = db.prepare('UPDATE transactions SET category_id = ?, category_by = ? WHERE id = ?');
-  const rows = db.prepare("SELECT * FROM transactions WHERE merchant = ? AND category_by <> 'manual'").all(merchant);
-  for (const t of rows) {
+  for (const t of db.prepare("SELECT * FROM transactions WHERE category_by <> 'manual'").all()) {
     const { categoryId, by } = pick(t);
-    set.run(categoryId, by, t.id);
+    if (categoryId !== t.category_id || by !== t.category_by) set.run(categoryId, by, t.id);
   }
 }
 
