@@ -30,7 +30,9 @@ export function monthsBack(day, n) {
 export function rangeOf(filter, today) {
   switch (filter.period) {
     case 'month': return { from: `${today.slice(0, 7)}-01`, to: today };
-    case '1': case '3': case '12': return { from: monthsBack(today, Number(filter.period)), to: today };
+    case 'prev': { const ym = addMonths(today.slice(0, 7), -1); return { from: `${ym}-01`, to: `${ym}-${daysIn(ym)}` }; }
+    case '1': return { from: addDays(today, -29), to: today };
+    case '3': case '12': return { from: monthsBack(today, Number(filter.period)), to: today };
     default: {
       const from = filter.from || `${today.slice(0, 7)}-01`, to = filter.to || today;
       return from <= to ? { from, to } : { from: to, to: from };

@@ -4,7 +4,7 @@ import { bars, donut, monthColumns } from './charts.js';
 const $ = (s, root = document) => root.querySelector(s);
 const root = $('#app');
 const PAGES = { overview: 'סקירה', analytics: 'ניתוח', transactions: 'עסקאות', settings: 'הגדרות' };
-const PERIODS = [['month', 'החודש'], ['1', 'חודש אחורה'], ['3', '3 חודשים'], ['12', 'שנה'], ['custom', 'תאריכים']];
+const PERIODS = [['month', 'החודש'], ['prev', 'חודש קודם'], ['1', '30 יום'], ['3', '3 חודשים'], ['12', 'שנה'], ['custom', 'תאריכים']];
 const NONE = { id: 0, name: 'לא מסווג', color: '#B3BECA' };
 const FRESH = { period: 'month', from: '', to: '', owner: 'all', cards: [], hidden: [] };
 
@@ -12,6 +12,7 @@ let S;
 let filter = { ...FRESH, ...JSON.parse(localStorage.getItem('filter') || '{}') };
 let list = { search: '', sort: 'date', limit: 100 };
 let poll;
+let month = null; // החודש שמוצג בסקירה. null הוא החודש הנוכחי
 let beforeDrill = null; // הסינון שהיה לפני מעבר מגרף לעסקאות
 
 const page = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : 'overview');
@@ -37,7 +38,7 @@ const visible = (t) => !filter.hidden.includes(t.category_id || 0);
 const inRange = ({ from, to }) => (t) => t.date >= from && t.date <= to;
 
 const catTools = () => html`<div class="cat-tools"><button class="link" data-act="cats-none">ניקוי הכול</button><button class="link" data-act="cats-all">סימון הכול</button></div>`;
-const onlyButton = (c) => html`<button type="button" class="link only" data-act="cats-only" data-id="${c.id}" aria-label="הצגת ${c.name} בלבד">רק</button>`;
+const onlyButton = (c) => html`<button type="button" class="link only" data-act="cats-only" data-id="${c.id}" aria-label="רק ${c.name}">רק</button>`;
 function catsLabel(cats) {
   const on = cats.filter((c) => !filter.hidden.includes(c.id));
   if (on.length === cats.length) return 'כל הקטגוריות';
@@ -50,18 +51,18 @@ function filterBar() {
   const cats = [...S.categories, NONE];
   return html`<section class="panel filters" aria-label="סינון">
     <div class="row">
-      <div class="seg">${PERIODS.map(([id, name]) => html`<button data-act="period" data-id="${id}" aria-pressed="${filter.period === id}">${name}</button>`)}</div>
+      <div class="seg periods" role="group" aria-label="תקופה">${PERIODS.map(([id, name]) => html`<button data-act="period" data-id="${id}" aria-pressed="${filter.period === id}">${name}</button>`)}</div>
       ${filter.period === 'custom' && html`<div class="row">
         <input type="date" aria-label="מתאריך" data-change="from" value="${rangeOf(filter, S.today).from}">
         <span>עד</span><input type="date" aria-label="עד תאריך" data-change="to" value="${rangeOf(filter, S.today).to}"></div>`}
     </div>
     <div class="row">
-      ${!solo() && html`<div class="seg">${[{ id: 'all', name: 'כולם' }, ...owners()].map((o) => html`<button data-act="owner" data-id="${o.id}" aria-pressed="${filter.owner === o.id}">${o.name}</button>`)}</div>`}
-      <details class="pop" data-pop="cards"><summary class="btn">${filter.cards.length ? `${filter.cards.length} אמצעי תשלום` : 'כל הכרטיסים'} ▾</summary>
+      ${!solo() && html`<div class="seg" role="group" aria-label="של מי">${[{ id: 'all', name: 'כולם' }, ...owners()].map((o) => html`<button data-act="owner" data-id="${o.id}" aria-pressed="${filter.owner === o.id}">${o.name}</button>`)}</div>`}
+      <details class="pop" data-pop="cards"><summary class="btn">${filter.cards.length ? `${filter.cards.length} אמצעי תשלום` : 'כל הכרטיסים'} <span class="caret" aria-hidden="true">▾</span></summary>
         <div class="pop-body">${cardOptions.map(([id, name]) => html`<label class="check"><input type="checkbox" data-change="card" value="${id}" ${filter.cards.includes(id) ? 'checked' : ''}>${name}</label>`)}</div></details>
-      <details class="pop" data-pop="cats"><summary class="btn">${catsLabel(cats)} ▾</summary>
+      <details class="pop" data-pop="cats"><summary class="btn">${catsLabel(cats)} <span class="caret" aria-hidden="true">▾</span></summary>
         <div class="pop-body">${catTools()}${cats.map((c) => html`<div class="cat-row"><label class="check"><input type="checkbox" data-change="category" value="${c.id}" ${filter.hidden.includes(c.id) ? '' : 'checked'}><span class="dot" style="background:${c.color};margin:0"></span>${c.name}</label>${onlyButton(c)}</div>`)}</div></details>
-      ${JSON.stringify(filter) !== JSON.stringify(FRESH) && html`<button class="link" data-act="reset">איפוס</button>`}
+      ${JSON.stringify(filter) !== JSON.stringify(FRESH) && html`<button class="link" data-act="reset">ניקוי הסינון</button>`}
     </div></section>`;
 }
 
@@ -70,7 +71,7 @@ const amountText = (t) => (t.amount === null ? `${t.original_amount} ${t.origina
 const txRow = (t, brief = false) => html`<button class="tx ${brief ? 'brief' : ''} ${t.excluded ? 'out' : ''}" data-act="edit" data-id="${t.id}">
   <span class="num when">${dayName(t.date)}</span>
   <span class="what">${t.description}${t.installments ? html` <span class="tag">תשלום ${t.installment} מתוך ${t.installments}</span>` : ''}${t.excluded ? html` <span class="tag">לא נספר</span>` : ''}${t.amount === null ? html` <span class="tag">חסר סכום בשקלים</span>` : ''}
-    <small>${brief ? cat(t.category_id).name : source(t)}${!solo() ? ` · ${ownerName(t.owner)}` : ''}${t.note ? ` · ${t.note}` : ''}</small></span>
+    <small>${brief ? cat(t.category_id).name : source(t)}${!solo() ? html`<span class="${brief ? '' : 'narrow'}"> · ${ownerName(t.owner)}</span>` : ''}${t.note ? ` · ${t.note}` : ''}</small></span>
   ${!brief && html`<span class="cat"><span class="dot" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}</span><span class="who">${solo() ? '' : ownerName(t.owner)}</span>`}
   <span class="num">${amountText(t)}</span></button>`;
 
@@ -79,30 +80,42 @@ const emptyData = () => html`<div class="panel empty"><h2>עוד אין הוצא
 
 /* ---------- סקירה ---------- */
 function overview() {
-  const ym = S.today.slice(0, 7), day = Number(S.today.slice(8)), prev = addMonths(ym, -1);
+  const latest = S.today.slice(0, 7), ym = month || latest, current = ym === latest, prev = addMonths(ym, -1);
+  const day = current ? Number(S.today.slice(8)) : daysIn(ym), end = `${ym}-${String(day).padStart(2, '0')}`;
+  const oldest = S.transactions.at(-1)?.date.slice(0, 7) || latest;
   const all = S.transactions.filter(counted);
-  const now = all.filter(inRange({ from: `${ym}-01`, to: S.today }));
-  // משווים לאותו מספר ימים בחודש הקודם, אחרת חודש חלקי נראה תמיד זול
-  const before = sum(all.filter(inRange({ from: `${prev}-01`, to: `${prev}-${String(Math.min(day, daysIn(prev))).padStart(2, '0')}` })));
+  const now = all.filter(inRange({ from: `${ym}-01`, to: end }));
+  // בחודש הנוכחי משווים לאותו מספר ימים בחודש הקודם, אחרת חודש חלקי נראה תמיד זול
+  const before = sum(all.filter(inRange({ from: `${prev}-01`, to: `${prev}-${String(current ? Math.min(day, daysIn(prev)) : daysIn(prev)).padStart(2, '0')}` })));
   const total = sum(now), diff = total - before, mine = groupSum(now, 'owner');
   const top = [...groupSum(now, 'category_id')].map(([id, value]) => ({ ...cat(id), value })).filter((r) => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 6);
   const unsorted = S.transactions.filter((t) => !t.category_id && counted(t)).length;
+  const recent = now.length ? S.transactions.filter(inRange({ from: `${ym}-01`, to: end })) : [];
+  const lastActive = !now.length && all.find((t) => t.date < `${ym}-01`)?.date.slice(0, 7);
+  const importing = S.connections.some((c) => ['queued', 'syncing'].includes(c.status));
+  const updated = S.connections.map((c) => c.last_success).filter(Boolean).sort().at(-1);
   const broken = S.connections.filter((c) => c.status === 'error').length;
-  return html`<div class="head"><div><h1>${monthName(ym)}</h1><p class="muted">1 עד ${day} בחודש</p></div><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
+  return html`<div class="head"><div><div class="month-nav">
+      <button class="btn icon" data-act="month" data-id="${prev}" aria-label="לחודש הקודם, ${monthName(prev)}" ${ym <= oldest ? 'disabled' : ''}><span aria-hidden="true">›</span></button>
+      <h1 aria-live="polite">${monthName(ym)}</h1>
+      <button class="btn icon" data-act="month" data-id="${addMonths(ym, 1)}" aria-label="לחודש הבא" ${current ? 'disabled' : ''}><span aria-hidden="true">‹</span></button>
+      ${!current && html`<button class="link" data-act="month" data-id="${latest}">לחודש הנוכחי</button>`}</div>
+    <p class="muted">${current ? `1 עד ${day} בחודש` : 'חודש מלא'}${importing ? ' · מייבא עכשיו עסקאות…' : updated ? ` · עודכן ${stamp(updated)}` : ''}</p></div><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
     ${broken > 0 && html`<div class="notice warn"><span>${broken === 1 ? 'חיבור אחד לא התעדכן.' : `${broken} חיבורים לא התעדכנו.`} הסכומים עשויים להיות חלקיים.</span><a class="btn" href="#settings">לבדיקה</a></div>`}
     ${!S.transactions.length ? emptyData() : html`
+    ${!now.length && html`<div class="notice"><span>אין הוצאות ב${monthName(ym)}.</span>${lastActive && html`<button class="btn" data-act="month" data-id="${lastActive}">ל${monthName(lastActive)}</button>`}</div>`}
     <section class="totals" aria-label="סיכום החודש">
-      <div><span>הוצאנו סך הכול</span><b class="num">${money(total)}</b>
-        <span class="muted">${before > 0 ? html`<span class="num">${money(Math.abs(diff))}</span> ${diff >= 0 ? 'יותר' : 'פחות'} מאותם ימים ב${monthName(prev)}` : 'אין עדיין חודש קודם להשוואה'}</span></div>
+      <div><span>סך ההוצאות</span><b class="num">${money(total)}</b>
+        <span class="muted">${before > 0 ? html`<span class="num">${money(Math.abs(diff))}</span> ${diff >= 0 ? 'יותר' : 'פחות'} ${current ? 'מאותם ימים ב' : 'מ'}${monthName(prev)}` : 'אין נתונים מהחודש הקודם להשוואה'}</span></div>
       ${!solo() && owners().map((o) => html`<div><span><span class="dot" style="background:${o.color}"></span>${o.name}</span><b class="num">${money(mine.get(o.id) || 0)}</b><span class="muted">${percent(mine.get(o.id) || 0, total)}</span></div>`)}
-      <div><span>ממוצע ליום</span><b class="num">${money(total / day)}</b><span class="muted">עד כה החודש</span></div>
+      <div><span>ממוצע ליום</span><b class="num">${money(total / day)}</b><span class="muted">${current ? 'עד כה החודש' : `לאורך ${day} ימים`}</span></div>
     </section>
     ${unsorted > 0 && html`<div class="notice"><span>${unsorted === 1 ? 'עסקה אחת מחכה' : `${unsorted} עסקאות מחכות`} לקטגוריה. סיווג אחד מלמד את כל החיובים הבאים מאותו בית עסק.</span><button class="btn" data-act="unsorted">לסיווג</button></div>`}
     <div class="two">
-      <section class="panel"><div class="panel-head"><h2>לאן הלך הכסף החודש</h2><a href="#analytics" class="link">לניתוח המלא</a></div>
-        ${top.length ? bars(top, 'month-category') : html`<p class="muted">עוד אין הוצאות החודש.</p>`}</section>
-      <section class="panel"><div class="panel-head"><h2>עסקאות אחרונות</h2><a href="#transactions" class="link">לכל העסקאות</a></div>
-        ${S.transactions.slice(0, 6).map((t) => txRow(t, true))}</section>
+      <section class="panel"><div class="panel-head"><h2>לאן הלך הכסף</h2><a href="#analytics" class="link">לניתוח המלא</a></div>
+        ${top.length ? bars(top, 'month-category') : html`<p class="muted">אין הוצאות בחודש הזה.</p>`}</section>
+      <section class="panel"><div class="panel-head"><h2>${recent.length && !current ? 'העסקאות האחרונות בחודש' : 'עסקאות אחרונות'}</h2><a href="#transactions" class="link">לכל העסקאות</a></div>
+        ${(recent.length ? recent : S.transactions).slice(0, 6).map((t) => txRow(t, true))}</section>
     </div>`}`;
 }
 
@@ -137,13 +150,13 @@ function analytics() {
     ${foreign > 0 && html`<div class="notice warn"><span>${foreign} עסקאות במטבע זר לא נכללות בסכומים, כי עוד אין להן סכום בשקלים.</span><a class="btn" href="#transactions">לעסקאות</a></div>`}
     <section class="panel"><div class="panel-head"><h2>הוצאות לפי קטגוריה</h2><span class="muted">הסימון קובע מה נכלל בכל הגרפים</span></div>
       ${rows.length ? html`<div class="donut"><div>${total > 0 ? donut(rows.filter((r) => r.on), total) : html`<p class="empty">${rows.some((r) => r.on) ? 'אין הוצאות להצגה' : 'סמנו קטגוריה אחת או יותר כדי לראות נתונים'}</p>`}</div>
-        <div>${catTools()}<ul class="legend">${rows.map((r) => html`<li class="${r.on ? '' : 'off'}"><input type="checkbox" data-change="category" value="${r.id}" ${r.on ? 'checked' : ''} aria-label="הצגת ${r.name}">
+        <div>${catTools()}<ul class="legend">${rows.map((r) => html`<li class="${r.on ? '' : 'off'}"><label class="hit"><input type="checkbox" data-change="category" value="${r.id}" ${r.on ? 'checked' : ''} aria-label="הצגת ${r.name}"></label>
           <span class="dot" style="background:${r.color}"></span><button class="link" data-act="open-category" data-id="${r.id}">${r.name}</button>${onlyButton(r)}
           <span class="num">${money(r.value)}</span><span class="num muted">${r.on ? percent(r.value, total) : ''}</span></li>`)}</ul></div></div>` : html`<p class="empty">אין הוצאות בטווח ובסינון שנבחרו</p>`}</section>
     <section class="panel"><div class="panel-head"><h2>סך ההוצאות בכל חודש</h2><span class="muted">${short ? 'ששת החודשים האחרונים בטווח' : ''}${months.some((m) => m.partial) ? `${short ? '. ' : ''}עמודה בהירה: חודש חלקי` : ''}</span></div>
       ${monthColumns(months)}</section>
     <section class="panel"><div class="panel-head"><h2>${solo() ? 'סכומים לפי קטגוריה' : 'מי הוציא על מה'}</h2></div>
-      <div class="scroll"><table><thead><tr><th>קטגוריה</th>${!solo() && cols.map((o) => html`<th class="n">${o.name}</th>`)}<th class="n">סך הכול</th></tr></thead>
+      <div class="scroll" tabindex="0" role="region" aria-label="טבלת סכומים לפי קטגוריה"><table><thead><tr><th>קטגוריה</th>${!solo() && cols.map((o) => html`<th class="n">${o.name}</th>`)}<th class="n">סך הכול</th></tr></thead>
         <tbody>${rows.filter((r) => r.on).map((r) => html`<tr><td><span class="dot" style="background:${r.color}"></span>${r.name}</td>${!solo() && cols.map((o) => html`<td class="n num">${cell(r.id, o.id) ? money(cell(r.id, o.id)) : '–'}</td>`)}<td class="n num">${money(r.value)}</td></tr>`)}</tbody>
         <tfoot><tr><td>סך הכול</td>${!solo() && cols.map((o) => html`<td class="n num">${money(sum(shown.filter((t) => t.owner === o.id)))}</td>`)}<td class="n num">${money(total)}</td></tr></tfoot></table></div></section>
     <section class="panel"><div class="panel-head"><h2>העסקאות הגדולות</h2></div>${biggest.length ? biggest.map((t) => txRow(t)) : html`<p class="empty">אין עסקאות להצגה</p>`}</section>`;
@@ -161,40 +174,41 @@ function txList() {
   return html`<div class="panel-head"><span>${found.length === 1 ? 'עסקה אחת' : `${found.length} עסקאות`}, <b class="num">${money(sum(found.filter(counted)))}</b></span>
       <button class="link" data-act="export">הורדה לאקסל (CSV)</button></div>
     ${found.slice(0, list.limit).map((t) => txRow(t))}
-    ${!found.length && html`<p class="empty">${allCats().every((c) => filter.hidden.includes(c)) ? 'לא נבחרו קטגוריות. סמנו אחת או יותר בסינון.' : 'לא נמצאו עסקאות. נסו טווח תאריכים רחב יותר.'}</p>`}
+    ${!found.length && html`<p class="empty">${allCats().every((c) => filter.hidden.includes(c)) ? 'לא נבחרו קטגוריות. סמנו אחת או יותר בסינון.' : list.search.trim() ? `לא נמצאו עסקאות עבור "${list.search.trim()}" בסינון הנוכחי.` : 'אין עסקאות בסינון הנוכחי.'}</p><p class="center"><button class="btn" data-act="search-all">${list.search.trim() ? 'חיפוש בכל התקופה' : 'הצגת כל העסקאות'}</button></p>`}
     ${found.length > list.limit && html`<div class="empty"><button class="btn" data-act="more">הצגת עוד</button></div>`}`;
 }
 const transactions = () => html`<div class="head"><h1>עסקאות</h1><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
   ${!S.transactions.length ? emptyData() : html`${filterBar()}
   <div class="row"><input type="search" id="search" placeholder="חיפוש לפי בית עסק, קטגוריה או סכום" aria-label="חיפוש" value="${list.search}" style="flex:1;min-width:200px;width:auto">
-    <div class="seg"><button data-act="sort" data-id="date" aria-pressed="${list.sort === 'date'}">לפי תאריך</button><button data-act="sort" data-id="amount" aria-pressed="${list.sort === 'amount'}">לפי סכום</button></div></div>
+    <div class="seg" role="group" aria-label="מיון"><button data-act="sort" data-id="date" aria-pressed="${list.sort === 'date'}">לפי תאריך</button><button data-act="sort" data-id="amount" aria-pressed="${list.sort === 'amount'}">לפי סכום</button></div></div>
   <section class="panel" id="tx-list">${txList()}</section>`}`;
 
 /* ---------- הגדרות ---------- */
 const ownerSelect = (value, attrs = '') => html`<select name="owner" aria-label="של מי" ${attrs}>${owners().map((o) => html`<option value="${o.id}" ${o.id === value ? 'selected' : ''}>${o.name}</option>`)}</select>`;
 const catSelect = (value, extra = true) => html`<select name="categoryId" data-change="${extra ? 'pick-category' : ''}"><option value="">בחירת קטגוריה</option>${S.categories.map((c) => html`<option value="${c.id}" ${c.id === value ? 'selected' : ''}>${c.name}</option>`)}${extra && html`<option value="new">+ קטגוריה חדשה</option>`}</select>`;
+const stamp = (iso) => new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 const STATUS = { new: 'עוד לא יובא', queued: 'ממתין לייבוא', syncing: 'מייבא עכשיו…' };
 
 function settings() {
   return html`<h1>הגדרות</h1>
   <section class="panel"><div class="panel-head"><h2>חיבורים</h2><button class="btn primary" data-act="connect">חיבור חברה</button></div>
     ${S.connections.length ? html`<ul class="items">${S.connections.map((c) => html`<li><span class="grow"><b>${S.companies[c.company].name}</b>${!solo() ? ` · ${ownerName(c.owner)}` : ''}<br>
-      <span class="${c.status === 'error' ? 'error' : 'muted'}">${STATUS[c.status] || c.error || `עודכן ${new Date(c.last_success).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}`}</span></span>
+      <span class="${c.status === 'error' ? 'error' : 'muted'}">${STATUS[c.status] || c.error || `עודכן ${stamp(c.last_success)}`}</span></span>
       <button class="btn" data-act="sync" data-id="${c.id}" ${['syncing', 'queued'].includes(c.status) ? 'disabled' : ''}>ייבוא עכשיו</button>
       <button class="link" data-act="credentials" data-id="${c.id}">עדכון פרטים</button><button class="link danger" data-act="disconnect" data-id="${c.id}">ניתוק</button></li>`)}</ul>
       <p class="muted">${S.autoSyncHours ? `ייבוא אוטומטי כל ${S.autoSyncHours} שעות.` : 'הייבוא האוטומטי כבוי.'} עסקה נכנסת לכאן אחרי שחברת האשראי מאשרת אותה.</p>`
     : html`<p class="muted">מקס, כאל, ישראכרט ואמריקן אקספרס, וגם בנקים. כל הכרטיסים שבאותו חשבון מגיעים בחיבור אחד.</p>`}</section>
   ${S.cards.length > 0 && html`<section class="panel"><div class="panel-head"><h2>כרטיסים וחשבונות</h2><span class="muted">שם לתצוגה${solo() ? '' : ', ולמי הכרטיס שייך'}</span></div>
-    <ul class="items">${S.cards.map((c) => html`<li><span class="muted" style="min-width:10em">${S.companies[c.company].name} ${c.number.slice(-4)}</span>
+    <ul class="items">${S.cards.map((c) => html`<li class="card-row"><span class="muted">${S.companies[c.company].name} ${c.number.slice(-4)}</span>
       <input data-change="card-label" data-id="${c.id}" value="${c.label || ''}" placeholder="שם לכרטיס" aria-label="שם לכרטיס ${c.number.slice(-4)}" maxlength="40">
       ${!solo() && ownerSelect(c.owner, html`data-change="card-owner" data-id="${c.id}"`)}</li>`)}</ul></section>`}
-  <section class="panel"><div class="panel-head"><h2>קטגוריות</h2></div>
+  <details class="panel fold" data-fold="categories"><summary><h2>קטגוריות</h2><span class="muted">${S.categories.length} · שמות וצבעים</span></summary>
     <ul class="items">${S.categories.map((c) => html`<li><input type="color" value="${c.color}" data-change="cat-color" data-id="${c.id}" aria-label="צבע של ${c.name}">
       <input value="${c.name}" data-change="cat-name" data-id="${c.id}" aria-label="שם הקטגוריה" maxlength="40"><button class="link danger" data-act="delete-category" data-id="${c.id}">מחיקה</button></li>`)}</ul>
-    <form data-form="category" class="row"><input type="color" name="color" value="#5E8F88" aria-label="צבע"><input name="name" placeholder="קטגוריה חדשה" aria-label="קטגוריה חדשה" required maxlength="40" style="flex:1;width:auto"><button class="btn">הוספה</button></form></section>
-  <section class="panel"><div class="panel-head"><h2>מה האפליקציה למדה</h2></div>
+    <form data-form="category" class="row"><input type="color" name="color" value="#5E8F88" aria-label="צבע"><input name="name" placeholder="קטגוריה חדשה" aria-label="קטגוריה חדשה" required maxlength="40" style="flex:1;width:auto;min-width:0"><button class="btn">הוספה</button></form></details>
+  <details class="panel fold" data-fold="rules"><summary><h2>מה האפליקציה למדה</h2><span class="muted">${S.rules.length ? (S.rules.length === 1 ? 'כלל אחד' : `${S.rules.length} כללים`) : 'עוד אין כללים'}</span></summary>
     ${S.rules.length ? html`<ul class="items">${S.rules.map((r) => html`<li><span class="grow">${r.merchant}${r.amount !== null ? html` בסביבות <span class="num">${moneyExact(r.amount)}</span>` : ''}</span><span><span class="dot" style="background:${cat(r.category_id).color}"></span>${cat(r.category_id).name}</span><button class="link danger" data-act="delete-rule" data-id="${r.id}">מחיקה</button></li>`)}</ul>`
-    : html`<p class="muted">כשמשנים קטגוריה לעסקה, האפליקציה זוכרת את הבחירה לחיובים הבאים. הכללים יופיעו כאן.</p>`}</section>
+    : html`<p class="muted">כשמשנים קטגוריה לעסקה, האפליקציה זוכרת את הבחירה לחיובים הבאים. הכללים יופיעו כאן.</p>`}</details>
   <section class="panel"><div class="panel-head"><h2>הוצאות קבועות</h2><button class="btn" data-act="add-recurring">הוספה</button></div>
     ${S.recurring.length ? html`<ul class="items">${S.recurring.map((r) => html`<li><span class="grow">${r.description}, <span class="num">${moneyExact(r.amount)}</span> ב-${r.day} לחודש${!solo() ? ` · ${ownerName(r.owner)}` : ''}</span><button class="link danger" data-act="delete-recurring" data-id="${r.id}">הפסקה</button></li>`)}</ul>`
     : html`<p class="muted">לתשלומים שלא עוברים בכרטיס, כמו שכר דירה בהעברה או בצ׳ק. הם יתווספו לבד בכל חודש.</p>`}</section>
@@ -208,14 +222,21 @@ function settings() {
 /* ---------- חלונות ---------- */
 function dialog(content, onSubmit) {
   const d = document.createElement('dialog');
+  d.setAttribute('aria-labelledby', 'dialog-title');
   d.innerHTML = html`<form method="dialog">${content}<p class="error" role="alert" hidden></p></form>`;
   document.body.append(d);
   d.addEventListener('close', () => d.remove());
-  d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  $('h2', d).id = 'dialog-title';
+  // לחיצה מחוץ לחלון סוגרת אותו רק אם לא הוקלד בו כלום. גרירת סימון טקסט החוצה לא נחשבת
+  let dirty = false, pressed = false;
+  d.addEventListener('input', () => { dirty = true; });
+  d.addEventListener('pointerdown', (e) => { pressed = e.target === d; });
+  d.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || (e.target === d && pressed && !dirty)) d.close(); });
   $('form', d).addEventListener('submit', async (e) => {
     e.preventDefault();
-    const button = $('button.primary, button[type=submit]', d);
+    const button = $('button[data-submit]', d), label = button.textContent;
     button.disabled = true;
+    button.textContent = 'רגע…';
     try {
       await onSubmit(Object.fromEntries(new FormData(e.target)), d);
       d.close();
@@ -223,13 +244,14 @@ function dialog(content, onSubmit) {
     } catch (err) {
       Object.assign($('.error', d), { textContent: err.message, hidden: false });
       button.disabled = false;
+      button.textContent = label;
     }
   });
   d.showModal();
   return d;
 }
-const actions = (label, extra = '') => html`<div class="row"><button class="btn primary">${label}</button><button type="button" class="btn" data-close>ביטול</button>${extra}</div>`;
-const confirmBox = (title, body, label, fn) => dialog(html`<h2>${title}</h2><p>${body}</p>${actions(label)}`, fn);
+const actions = (label, extra = '', danger = false) => html`<div class="row"><button class="btn ${danger ? 'destroy' : 'primary'}" data-submit>${label}</button><button type="button" class="btn" data-close ${danger ? 'autofocus' : ''}>ביטול</button>${extra}</div>`;
+const confirmBox = (title, body, label, fn) => dialog(html`<h2>${title}</h2><p>${body}</p>${actions(label, '', true)}`, fn);
 
 async function categoryId(data) {
   if (data.categoryId !== 'new') return data.categoryId ? Number(data.categoryId) : null;
@@ -289,7 +311,8 @@ function addRecurring() {
     toast('ההוצאה הקבועה נוספה');
   });
 }
-const credentialFields = (company) => S.companies[company].fields.map((f) => html`<label class="field">${f.label}<input name="${f.name}" required dir="ltr" type="${f.secret ? 'password' : 'text'}" autocomplete="off"></label>`);
+const secret = (name, complete, extra = '') => html`<span class="secret"><input name="${name}" type="password" autocomplete="${complete}" required dir="ltr" ${extra}><button type="button" class="link" data-act="reveal" aria-label="הצגה של הסיסמה">הצגה</button></span>`;
+const credentialFields = (company) => S.companies[company].fields.map((f) => html`<label class="field">${f.label}${f.secret ? secret(f.name, 'off') : html`<input name="${f.name}" required dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" ${['id', 'card6Digits'].includes(f.name) ? html`inputmode="numeric"` : ''}>`}</label>`);
 const safety = html`<p class="muted">הפרטים נשמרים מוצפנים בשרת שלכם, ומשמשים רק לכניסה לאתר של החברה כדי לקרוא עסקאות.</p>`;
 
 function connect() {
@@ -318,6 +341,10 @@ const ACT = {
   period: (id) => setFilter({ period: id }),
   owner: (id) => setFilter({ owner: id }),
   reset: () => setFilter(FRESH),
+  month: (id) => { month = id >= S.today.slice(0, 7) ? null : id; render(); },
+  'search-all': () => setFilter({ ...FRESH, period: 'custom', from: S.transactions.at(-1).date, to: S.today }),
+  reload: () => location.reload(),
+  reveal: (_id, el) => { const input = el.previousElementSibling, show = input.type === 'password'; input.type = show ? 'text' : 'password'; el.textContent = show ? 'הסתרה' : 'הצגה'; el.setAttribute('aria-label', show ? 'הסתרה של הסיסמה' : 'הצגה של הסיסמה'); },
   'cats-all': () => setFilter({ hidden: [] }),
   'cats-none': () => setFilter({ hidden: allCats() }),
   'cats-only': (id) => setFilter({ hidden: allCats().filter((c) => c !== Number(id)) }),
@@ -329,7 +356,7 @@ const ACT = {
   connect,
   export: exportCsv,
   'open-category': (id) => drill({ hidden: allCats().filter((c) => c !== Number(id)) }),
-  'month-category': (id) => drill({ ...FRESH, hidden: allCats().filter((c) => c !== Number(id)) }),
+  'month-category': (id) => drill({ ...FRESH, ...(month && { period: 'custom', from: `${month}-01`, to: `${month}-${daysIn(month)}` }), hidden: allCats().filter((c) => c !== Number(id)) }),
   'open-month': (id) => drill({ period: 'custom', from: `${id}-01`, to: `${id}-${daysIn(id)}` }),
   unsorted: () => drill({ ...FRESH, period: 'custom', from: S.transactions.at(-1).date, to: S.today, hidden: S.categories.map((c) => c.id) }),
   sync: (id) => mutate('POST', `/connections/${id}/sync`, {}, 'הייבוא התחיל'),
@@ -354,9 +381,9 @@ const CHANGE = {
   category: (el) => setFilter({ hidden: toggle(filter.hidden, Number(el.value), !el.checked) }),
   'card-label': (el) => mutate('PATCH', `/cards/${el.dataset.id}`, { label: el.value }, 'נשמר'),
   'card-owner': (el) => mutate('PATCH', `/cards/${el.dataset.id}`, { owner: el.value }, 'נשמר'),
-  'cat-color': (el) => mutate('PATCH', `/categories/${el.dataset.id}`, { color: el.value }),
+  'cat-color': (el) => mutate('PATCH', `/categories/${el.dataset.id}`, { color: el.value }, 'הצבע נשמר'),
   'cat-name': (el) => mutate('PATCH', `/categories/${el.dataset.id}`, { name: el.value }, 'נשמר'),
-  'person-color': (el) => mutate('PATCH', `/people/${el.dataset.id}`, { color: el.value }),
+  'person-color': (el) => mutate('PATCH', `/people/${el.dataset.id}`, { color: el.value }, 'הצבע נשמר'),
   'person-name': (el) => mutate('PATCH', `/people/${el.dataset.id}`, { name: el.value }, 'נשמר'),
   company: (el) => { $('[data-credentials]', el.form).innerHTML = html`${credentialFields(el.value)}`; },
   'pick-category': (el) => {
@@ -366,13 +393,17 @@ const CHANGE = {
     if (on) $('input', box).focus();
   },
 };
-const guard = async (fn) => { try { await fn(); } catch (e) { toast(e.message); if (S) await reload().catch(() => {}); } };
+const guard = async (fn) => { try { await fn(); } catch (e) { toast(e.message, true); if (S) await reload().catch(() => {}); } };
 
 document.addEventListener('click', (e) => {
   // קודם סוגרים תפריטים אחרים. הפעולה מציירת מחדש, ואז הלחיצה כבר לא נראית כאילו היא בתוך התפריט
   document.querySelectorAll('.pop[open]').forEach((p) => { if (!p.contains(e.target)) p.open = false; });
   const el = e.target.closest('[data-act]');
   if (el) guard(() => ACT[el.dataset.act](el.dataset.id, el));
+});
+document.addEventListener('keydown', (e) => {
+  const pop = e.key === 'Escape' && $('.pop[open]');
+  if (pop) { pop.open = false; $('summary', pop).focus(); }
 });
 document.addEventListener('change', (e) => { const fn = CHANGE[e.target.dataset?.change]; if (fn) guard(() => fn(e.target)); });
 document.addEventListener('input', (e) => { if (e.target.id === 'search') { list.search = e.target.value; list.limit = 100; $('#tx-list').innerHTML = txList(); } });
@@ -390,6 +421,7 @@ window.addEventListener('hashchange', () => {
     setFilter(back);
   } else render();
   scrollTo(0, 0);
+  $('main')?.focus({ preventScroll: true }); // קורא מסך ומקלדת ממשיכים מתחילת העמוד החדש
 });
 
 const tip = $('#tip');
@@ -404,12 +436,13 @@ document.addEventListener('pointermove', (e) => { const el = e.target.closest?.(
 document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el?.matches(':focus-visible')) { const b = el.getBoundingClientRect(); showTip(el, b.x + b.width / 2, b.y + 40); } else tip.hidden = true; });
 
 let toastTimer;
-function toast(message) {
+function toast(message, bad = false) {
   const el = $('#toast');
   el.textContent = message;
+  el.classList.toggle('bad', bad);
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+  toastTimer = setTimeout(() => el.classList.remove('show'), bad ? 7000 : 3500);
 }
 
 function exportCsv() {
@@ -427,30 +460,34 @@ function exportCsv() {
 /* ---------- טעינה ---------- */
 function render() {
   const open = $('.pop[open]')?.dataset.pop;
+  const folds = [...document.querySelectorAll('.fold[open]')].map((d) => d.dataset.fold);
   const scroll = $('.pop[open] .pop-body')?.scrollTop;
   // הציור מחדש מחליף את הרכיבים, ולכן מחזירים את המיקוד למי שמנווט במקלדת
   const at = document.activeElement?.dataset || {};
   const focus = (at.act || at.change) && `${['.pop', '.donut'].find((x) => document.activeElement.closest(x)) || ''} ${at.act ? `[data-act="${at.act}"]${at.id ? `[data-id="${at.id}"]` : ''}` : `[data-change="${at.change}"][value="${document.activeElement.value}"]`}`;
   const current = page();
   root.innerHTML = html`<header class="top"><div class="top-in"><span class="brand">הוצאות הבית</span>
-      <nav class="nav" aria-label="ראשי">${Object.entries(PAGES).map(([id, name]) => html`<a href="#${id}" ${id === current ? html`aria-current="page"` : ''}>${name}</a>`)}</nav></div></header>
+      <nav class="nav" aria-label="ראשי">${Object.entries(PAGES).map(([id, name]) => html`<a href="#${id}" ${id === current ? html`aria-current="page"` : ''}>${name}</a>`)}</nav></div>
     ${S.demo && html`<div class="banner">הדגמה: כל הנתונים מומצאים, ושינויים נמחקים כשסוגרים את השרת.</div>`}
-    ${S.storageWarning && html`<div class="banner"><b>לא מחובר אחסון קבוע.</b> צריך להוסיף Volume ב-Railway, אחרת כל הנתונים יימחקו בפריסה הבאה.</div>`}
-    <main>${{ overview, analytics, transactions, settings }[current]()}</main>`;
+    ${S.storageWarning && html`<div class="banner"><b>לא מחובר אחסון קבוע.</b> צריך להוסיף Volume ב-Railway, אחרת כל הנתונים יימחקו בפריסה הבאה.</div>`}</header>
+    <main tabindex="-1">${{ overview, analytics, transactions, settings }[current]()}</main>`;
   document.title = `${PAGES[current]} · הוצאות הבית`;
+  folds.forEach((id) => { const d = $(`[data-fold=${id}]`); if (d) d.open = true; });
   if (open) { const p = $(`[data-pop=${open}]`); if (p) { p.open = true; $('.pop-body', p).scrollTop = scroll; } }
   if (focus) $(focus, root)?.focus({ preventScroll: true });
   tip.hidden = true;
 }
 
 function gate(content, onSubmit) {
-  root.innerHTML = html`<div class="gate"><form>${content}<p class="error" role="alert" hidden></p></form></div>`;
+  root.innerHTML = html`<main class="gate"><form>${content}<p class="error" role="alert" hidden></p></form></main>`;
   $('form', root).addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await onSubmit(new FormData(e.target)); await reload(); } catch (err) { Object.assign($('.gate .error'), { textContent: err.message, hidden: false }); }
+    const button = $('.btn.primary', e.target);
+    button.disabled = true;
+    try { await onSubmit(new FormData(e.target)); await reload(); } catch (err) { button.disabled = false; Object.assign($('.gate .error'), { textContent: err.message, hidden: false }); }
   });
 }
-const login = () => gate(html`<h1>הוצאות הבית</h1><label class="field">סיסמה<input name="password" type="password" autocomplete="current-password" required autofocus dir="ltr"></label><button class="btn primary">כניסה</button>`,
+const login = () => gate(html`<h1>הוצאות הבית</h1><label class="field">סיסמה${secret('password', 'current-password', 'autofocus')}</label><button class="btn primary">כניסה</button>`,
   (data) => api('POST', '/login', { password: data.get('password') }));
 const setup = () => gate(html`<h1>מי בבית?</h1><p>לכל אדם יוצגו ההוצאות שלו, ולצידן ההוצאות המשותפות. לשימוש אישי ממלאים שם אחד.</p>
     <label class="field">שם ראשון<input name="name" required autofocus maxlength="30"></label><label class="field">שם שני<input name="name" placeholder="לא חובה" maxlength="30"></label>
@@ -476,4 +513,5 @@ async function reload() {
 // לא מרעננים כשמישהו באמצע הקלדה
 const pollStatus = () => ($('dialog') || document.activeElement?.matches('input, select') ? (poll = setTimeout(pollStatus, 5000)) : reload().catch(() => { poll = setTimeout(pollStatus, 15000); }));
 
-reload().catch((e) => { root.innerHTML = html`<p class="boot">${e.message}</p>`; });
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+reload().catch((e) => { root.innerHTML = html`<div class="boot"><p>${e.message}</p><p><button class="btn" data-act="reload">ניסיון חוזר</button></p></div>`; });
