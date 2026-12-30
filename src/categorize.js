@@ -28,11 +28,11 @@ const BRANDS = [
   ['subscriptions', brand('netflix|נטפליקס|spotify|ספוטיפיי|apple\\.?com|apple com|itunes|icloud|google ?\\*? ?(?:one|play|storage|youtube|workspace|cloud|gsuite)|youtube|disney|prime video|amazon ?prime|openai|chatgpt|anthropic|claude|midjourney|dropbox|adobe|patreon|microsoft|github|linkedin|amazon web services|railway|vercel|cloudflare|godaddy|namecheap|audible|storytel|duolingo|nordvpn|expressvpn|הארץ|ynet\\+|כלכליסט|דה ?מרקר|סלקום tv|פרטנר tv|sting ?tv|סטינגטיוי', 'aws|zoom|hbo|google|canva|notion|wix')],
   ['leisure', brand('סינמה|cinema|יס פלנט|yes planet|רב.?חן|הוט סינמה|לב סמדר|סינמטק|הולמס|holmes|go ?active|גו אקטיב|אייקון פיטנס|space ?גים|קאנטרי|סטימצקי|צומת ספרים|eventim|איוונטים|לאן ?טיקטס|tickchak|טיקצק|ticketmaster|playstation|nintendo|xbox|מפעל הפיס|טוטו|ווינר|ספארי|לונה פארק|סופרלנד|מימדיון|הבימה|הקאמרי|בית לסין|גשר תיאטרון|פארק הירקון|רשות הטבע', 'zappa|זאפה|לאן|leaan|פיס|steam')],
   ['groceries', brand('שופרסל|shufersal|רמי לוי|יוחננוף|ויקטורי|טיב טעם|am ?pm|קרפור|carrefour|אושר עד|חצי חינם|יינות ביתן|מחסני השוק|מחסני להב|סופר יודה|סטופ ?מרקט|קינג סטור|פרשמרקט|fresh ?market|יש חסד|יש בשכונה|סופר דוש|סופר ברקת|נתיב החסד|ברכל|זול ובגדול|מיני סופר|wolt ?market|וולט מרקט|ניצת הדובדבן|עדן טבע|קשת טעמים|פרש ?מרקט|דוכן השוק|קוויק ?קופ|נטו ח?יסכון|בר כל|שוק העיר|סופר ספיר|סיטי ?מרקט|city ?market', 'מגה|quik|קוויק|yango deli|רוסמן')],
-  ['dining', brand('wolt|וולט|תן ?ביס|ten ?bis|10bis|סיבוס|cibus|pluxee|משלוחה|mishloha|uber ?eats|מקדונלד|mcdonald|burger|ארומה|aroma|קפה קפה|קופיקס|cofix|רולדין|לחם ארז|לחמים|קפה גרג|קפה לואיז|קפה נמרוד|לנדוור|landwer|ארקפה|arcaffe|רי ?בר|rebar|גולדה|ונילה|מקס ברנר|דומינו|domino|פיצה האט|pizza hut|פאפא ג|papa john|אגאדיר|מוזס|bbb|ג.?פניקה|japanika|ג.?ירף|giraffe|גירף|פרש קיטשן|fresh kitchen|סושי|בורגר|בורגראנץ|kfc|סאבוויי|subway|נאפיס|סאבווי|בית הפנקייק|בנדיקט|benedict|קפולסקי|נספרסו קפה|אנגוס|גרקו|מאפיית', 'גרג|bbb|joe|humongous|אוזן|שווארמה|biga')],
+  ['dining', brand('wolt|וולט|תן ?ביס|ten ?bis|10bis|סיבוס|cibus|pluxee|משלוחה|mishloha|uber ?eats|מקדונלד|mcdonald|burger|ארומה|aroma|קפה קפה|קופיקס|cofix|רולדין|לחם ארז|לחמים|קפה גרג|קפה לואיז|קפה נמרוד|לנדוור|landwer|ארקפה|arcaffe|רי ?בר|rebar|גולדה|ונילה|מקס ברנר|דומינו|domino|פיצה האט|pizza hut|פאפא ג|papa john|אגאדיר|מוזס|bbb|ג.?פניקה|japanika|ג.?ירף|giraffe|גירף|פרש קיטשן|fresh kitchen|סושי|בורגר|בורגראנץ|kfc|סאבוויי|subway|נאפיס|אילנס|סאבווי|בית הפנקייק|בנדיקט|benedict|קפולסקי|נספרסו קפה|אנגוס|גרקו|מאפיית', 'גרג|bbb|joe|humongous|אוזן|שווארמה|biga')],
   ['transport', brand('סונול|sonol|דור ?אלון|אלונית|פז אפליקצי|פז חברת|yellow|יילו|דלק מוטורס|מנטה|רכבת|רב ?קו|ravkav|הופ ?און|hop ?on|גט טקסי|yango|יאנגו|פנגו|pango|סלו ?פארק|cello ?park|אחוזות? ה?חוף|כביש 6|כביש שש|דרך ארץ|מנהרות הכרמל|הנתיב המהיר|נתיבי איילון|מוביט|moovit|סיטי ?קאר|אוטותל|autotel|car2go|קאר ?2 ?גו|שלמה סיקסט|hertz|אלדן|eldan|אוויס|באדג.?ט|מטרופולין|נתיב אקספרס|סופרבוס|egged|דרגון ?צמיג|צמיגי|משרד הרישוי|רשות הרישוי|אגרת רישוי|משרד התחבורה|afcon|אפקון|ev ?edge|גרינספוט|evcar|tesla|טסלה|איתוראן|פוינטר', 'פז|paz|אגד|avis|sixt|gett|budget|קווים|bird|lime|uber|dott|ten')],
   ['bills', brand('בזק|bezeq|פרטנר|סלקום|cellcom|פלאפון|pelephone|גולן טלקום|הוט מובייל|hot ?mobile|רמי לוי תקשורת|019 ?מובייל|we4g|חברת ה?חשמל|חברת חשמל|סופר ?גז|פזגז|אמישרא ?גז|דורגז|אלקטרה פאוור|הגיחון|מי אביבים|מיתב|מניב ראשון|תאגיד|ארנונה|עיריי?ת|מועצה (?:מקומית|אזורית)|xfone|אקספון|טריפל ?סי|triple ?c|רשות המי?סים|רשות המים', 'סלקום|yes|yes tv|partner|hot|הוט|012|013|014|018|019')],
   ['travel', brand('booking\\.?com|booking com|airbnb|אל על|ישראייר|israir|ארקיע|arkia|wizz|ryanair|easyjet|lufthansa|air ?france|british airways|turkish air|emirates|united air|פגסוס|expedia|agoda|hotels ?com|trip ?com|kiwi ?com|skyscanner|פתאל|ישרוטל|isrotel|מלונות דן|דיוטי|duty ?free|איסתא|גוליבר|אשת טורס|דקה ?90|השטיח המעופף|airalo|esim|holafly|hostel|אכסניית', 'el ?al|hilton|marriott|ihg|klm|booking|issta|fattal|רשות שדות התעופה')],
-  ['shopping', brand('amazon|אמזון|amzn|ali ?express|עלי ?אקספרס|ebay|shein|שיאין|temu|טמו|iherb|asos|זארה|קסטרו|castro|פוקס|רנואר|renuar|גולברי|golbary|תמנון|אמריקן איגל|american eagle|פול ?אנד ?בר|pull ?& ?bear|bershka|ברשקה|מנגו|stradivarius|סטרדיווריוס|מנגו|adidas|אדידס|נייקי|טימברלנד|דלתא|אינטימה|איקאה|ikea|הום ?סנטר|home ?center|ksp|קי ?אס ?פי|מחסני חשמל|ivory|אייבורי|אלקטרה סייל|שקם אלקטריק|טרקלין חשמל|באג מולטי|idigital|איי ?דיגיטל|istore|דקתלון|decathlon|terminal ?x|טרמינל|adika|עדיקה|מקס סטוק|max ?stock|המשביר|כיתן|ורדינון|סולתם|פוקס הום|גולף|קופיקס הום|זול סטוק|דיינמיקה|מגה ספורט|אינטרספורט|טויס|toys|כפר השעשועים|אופיס דיפו|office depot|קרביץ|גרפיטי|נעלי|h&o|משקפי|etsy|next ?direct|ace ?הארדוור|פנדורה|מיננה|minene|בייבי סטאר|לילה לוב|ללין|sabon|סבון של|מיניסו|miniso|flying tiger', 'golf|ace|h ?& ?m|nike|zara|אייס|fox|next|באג|bug|mango|lush|מאסטר|bath|delta|apple')],
+  ['shopping', brand('amazon|אמזון|amzn|ali ?express|עלי ?אקספרס|ebay|shein|שיאין|temu|טמו|iherb|asos|זארה|קסטרו|castro|פוקס|רנואר|renuar|גולברי|golbary|תמנון|אמריקן איגל|american eagle|פול ?אנד ?בר|pull ?& ?bear|bershka|ברשקה|מנגו|stradivarius|סטרדיווריוס|מנגו|adidas|אדידס|נייקי|טימברלנד|דלתא|אינטימה|אינטרפוטו|uniqlo|יוניקלו|איקאה|ikea|הום ?סנטר|home ?center|ksp|קי ?אס ?פי|מחסני חשמל|ivory|אייבורי|אלקטרה סייל|שקם אלקטריק|טרקלין חשמל|באג מולטי|idigital|איי ?דיגיטל|istore|דקתלון|decathlon|terminal ?x|טרמינל|adika|עדיקה|מקס סטוק|max ?stock|המשביר|כיתן|ורדינון|סולתם|פוקס הום|גולף|קופיקס הום|זול סטוק|דיינמיקה|מגה ספורט|אינטרספורט|טויס|toys|כפר השעשועים|אופיס דיפו|office depot|קרביץ|גרפיטי|נעלי|h&o|משקפי|etsy|next ?direct|ace ?הארדוור|פנדורה|מיננה|minene|בייבי סטאר|לילה לוב|ללין|sabon|סבון של|מיניסו|miniso|flying tiger', 'golf|ace|h ?& ?m|nike|zara|אייס|fox|next|באג|bug|mango|lush|מאסטר|bath|delta|apple')],
   ['other', brand('דמי כרטיס|עמלת|דואר ישראל|בנק הדואר|תרומה|תרומות|עיגול לטובה|round ?up')],
 ];
 
@@ -53,13 +53,15 @@ const HINTS = [
 // ענף שמערבב כמה קטגוריות: מילה בשם עדיפה עליו
 const MIXED_HINT = /דלק.*(?:חשמל|גז)|תקשורת ו?מחשב|מוסדות$/iu;
 
+const PREPARED = /גליד|גלטו|gelato|מזנון|פיצה|שווארמ|פלאפל|בורקס|קפה|cafe|מסעד/iu;
+
 const WORDS = [
   ['other', re('וטרינר')],
   ['health', re('בית מרקחת|מרקחת|מרפא|רופא|אופטיק|אופטומטר|פארם|pharm|דנטל|dental|שיניים|פיזיותרפ|מעבדות|קליניק|clinic|רפואי|בריאות|פסיכולוג|תזונאי|קוסמטיק|מספר(?:ה|ת)|ברבר|barber|מניקור|ציפורניים|טיפוח', 'ספר|דר|מכבי')],
   ['insurance', re('ביטוח|insurance|פוליסה')],
   ['subscriptions', re('subscription|מנוי')],
   ['travel', re('מלון|hotel|נופש|תיירות|טיסות|נסיעות|צימר|airlines?|airways|resort|travel')],
-  ['dining', re('מסעד|פיצה|פיצרי|pizz|המבורגר|קפה|cafe|café|coffee|גלידה|גלידרי|gelato|שווארמ|פלאפל|sushi|מאפי|מאפה|קונדיטורי|ביסטרו|bistro|שניצל|חומוס|סביח|פאסטה|פסטה|pasta|ראמן|ramen|נודלס|noodle|בשרים על|גריל|grill|קייטרינג|restaurant|kitchen|בייקרי|bakery|טאבון|פלאפל|מזנון|קיוסק|יוגורט|קינוחים|שיפודי|בירה|brew|ארוחות', 'בר|פאב|pub|bar|food|אוכל')],
+  ['dining', re('מסעד|פיצה|פיצרי|pizz|המבורגר|קפה|cafe|café|coffee|גליד|גלטו|gelato|בורקס|שווארמ|פלאפל|sushi|מאפי|מאפה|קונדיטורי|ביסטרו|bistro|שניצל|חומוס|סביח|פאסטה|פסטה|pasta|ראמן|ramen|נודלס|noodle|בשרים על|גריל|grill|קייטרינג|restaurant|kitchen|בייקרי|bakery|טאבון|פלאפל|מזנון|קיוסק|יוגורט|קינוחים|שיפודי|בירה|brew|ארוחות', 'בר|פאב|pub|bar|food|אוכל')],
   ['groceries', re('סופרמרקט|supermarket|מינימרקט|מיני ?מרקט|minimarket|מרקט|מכולת|קצביי|קצב|אי?טליז|ירקות|פירות|ירקן|מזון ומשקאות|רשתות שיווק|מעדני|דגים|שוק ה|תבלינ|פיצוחי|יקב|יינות|משקאות|טבע ו|מרכול', 'סופר|market|שוק|מזון')],
   ['transport', re('מוניות|מונית|taxi|חניה|חניון|חנייה|parking|מוסך|דלק|תחנת|אוטובוס|תחבורה|צמיג|שטיפת רכב|רחיצת רכב|מכון רישוי|טסט|קורקינט|אופנוע|תדלוק|השכרת רכב|כביש אגרה|חלפים|פנצ.?ר', 'רכב|דן|fuel')],
   ['housing', re('שכר דירה|שכירות|משכנתא|ועד ה?בית|ניהול מבנ|אינסטלט|אינסטלצ|שיפוצ|מנעול|הדברה|חשמלאי|נקיון|ניקיון', 'שכד|ועד')],
@@ -81,8 +83,12 @@ const find = (list, text) => {
 /** רשת מוכרת, אחר כך הענף מחברת האשראי, ולבסוף מילים כלליות בשם. */
 export function guessKey(description, hint = '') {
   const brand = find(BRANDS, description);
-  if (brand) return brand;
   const sector = hint ? find(HINTS, hint) : null;
+  // בית קפה בתחנת רכבת או חנות נוחות בתחנת דלק: הענף קובע, לא המקום
+  if (brand === 'transport' && (sector === 'dining' || sector === 'groceries')) return sector;
+  if (brand) return brand;
+  // חברות האשראי מסווגות גלידריות ומזנונים כ"מזון"
+  if (sector === 'groceries' && PREPARED.test(clean(description))) return 'dining';
   if (sector && !MIXED_HINT.test(clean(hint))) return sector;
   return find(WORDS, description) ?? sector;
 }
