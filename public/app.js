@@ -435,8 +435,14 @@ function showTip(el, x, y) {
   tip.style.left = `${Math.min(Math.max(8, x - b.width / 2), innerWidth - b.width - 8)}px`;
   tip.style.top = `${Math.max(8, y - b.height - 14)}px`;
 }
-document.addEventListener('pointermove', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el, e.clientX, e.clientY); else tip.hidden = true; });
-document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el?.matches(':focus-visible')) { const b = el.getBoundingClientRect(); showTip(el, b.x + b.width / 2, b.y + 40); } else tip.hidden = true; });
+// במגע e.target נשאר הרכיב שבו האצבע התחילה, ולכן בודקים מה נמצא מתחתיה עכשיו
+const tipAt = (e) => { const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-tip]'); if (el) showTip(el, e.clientX, e.clientY); else tip.hidden = true; };
+document.addEventListener('pointermove', tipAt);
+document.addEventListener('pointerdown', tipAt);
+// החלקה על העוגה מציגה את הפרוסות. גלילה שמתחילה מחוץ לטבעת עובדת כרגיל
+root.addEventListener('touchmove', (e) => { if (e.cancelable && e.target.closest('.donut path')) e.preventDefault(); }, { passive: false });
+document.addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
+document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el?.matches(':focus-visible')) { const b = el.getBoundingClientRect(); showTip(el, b.x + b.width / 2, b.y + 40); } else if (e.target.matches(':focus-visible')) tip.hidden = true; });
 
 let toastTimer;
 function toast(message, bad = false) {

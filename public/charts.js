@@ -14,7 +14,7 @@ export function donut(rows, total) {
   const paths = slices.map((s) => {
     const a = at, b = (at += (s.value / whole) * Math.PI * 2 * 0.99999), big = b - a > Math.PI ? 1 : 0;
     return html`<path d="M${point(96, a)}A96 96 0 ${big} 1 ${point(96, b)}L${point(62, b)}A62 62 0 ${big} 0 ${point(62, a)}Z"
-      fill="${s.color}" stroke="#fff" stroke-width="2" ${s.id === undefined ? '' : html`data-act="open-category" data-id="${s.id}"`}
+      fill="${s.color}" stroke="#fff" stroke-width="2"
       data-tip="${s.name}\n${money(s.value)} · ${percent(s.value, whole)}"></path>`;
   });
   return html`<svg viewBox="0 0 200 200" role="img" aria-label="חלוקת ההוצאות לקטגוריות. הסכומים ברשימה שליד הגרף.">
