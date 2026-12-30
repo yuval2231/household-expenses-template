@@ -70,7 +70,12 @@ function start() {
   else sh('systemctl', ['--user', 'enable', '--now', basename(unit)]);
 }
 async function stop() {
-  if (platform === 'darwin') sh('/bin/launchctl', ['bootout', `gui/${process.getuid()}/${LABEL}`]);
+  if (platform === 'darwin') {
+    const service = `gui/${process.getuid()}/${LABEL}`;
+    sh('/bin/launchctl', ['bootout', service]);
+    // הסגירה נגמרת ברקע, והפעלה לפני שהיא הסתיימה נכשלת
+    for (let i = 0; i < 40 && sh('/bin/launchctl', ['print', service]).status === 0; i++) await sleep(250);
+  }
   if (platform === 'linux') sh('systemctl', ['--user', 'stop', basename(unit)]);
   if (await running() && existsSync(PID)) { try { process.kill(Number(readFileSync(PID, 'utf8'))); } catch { /* כבר נסגר */ } }
   if (!(await waitFor(false, 10))) throw new Error(`אי אפשר לעצור את האתר. פורט ${PORT} תפוס.`);
@@ -158,7 +163,7 @@ async function importBackup(file) {
     copyFileSync(temp, target);
     chmodSync(target, 0o600);
   } catch { throw new Error('הקובץ הוא לא גיבוי תקין של הוצאות הבית.'); } finally { rmSync(temp, { force: true }); }
-  if (wasRunning) { start(); await waitFor(true); }
+  if (wasRunning) { start(); if (!(await waitFor(true))) say('האתר לא עלה מחדש. פתחו אותו מהאייקון.'); }
   say('הנתונים הועברו. עכשיו מחברים מחדש את חברות האשראי בהגדרות. עסקאות שכבר קיימות לא יוכפלו.');
 }
 
