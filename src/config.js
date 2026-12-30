@@ -19,6 +19,8 @@ const syncHours = Number(env.AUTO_SYNC_HOURS ?? 24);
 export const config = {
   demo: env.DEMO === '1',
   port: Number(env.PORT) || 3000,
+  // במחשב אישי האתר נגיש רק מהמחשב עצמו, אלא אם בחרו אחרת
+  host: env.HOST || (onRailway || env.NODE_ENV === 'production' ? '::' : '127.0.0.1'),
   password: env.APP_PASSWORD || '',
   encryptionKey: env.ENCRYPTION_KEY || '',
   dataDir: env.DATA_DIR || env.RAILWAY_VOLUME_MOUNT_PATH || './data',

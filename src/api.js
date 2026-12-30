@@ -1,4 +1,4 @@
-import { unlinkSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Router } from 'express';
 import { COMPANIES } from './companies.js';
@@ -214,7 +214,7 @@ export function createApi(db, config, sync) {
     const target = resolve(config.dataDir, `backup-${crypto.randomUUID()}.db`);
     if (config.demo) fail('אין גיבוי בהדגמה');
     db.prepare('VACUUM INTO ?').run(target);
-    res.download(target, file, () => unlinkSync(target));
+    res.download(target, file, () => rmSync(target, { force: true }));
   });
 
   api.use((_req, res) => res.status(404).json({ error: 'הכתובת לא קיימת' }));

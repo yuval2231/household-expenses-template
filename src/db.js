@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_CATEGORIES, pickCategory } from './categorize.js';
 import { addMonths, daysInMonth, localDate } from './dates.js';
@@ -26,15 +26,25 @@ CREATE TABLE IF NOT EXISTS transactions (
   category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
   category_by TEXT NOT NULL DEFAULT 'auto', owner TEXT, note TEXT, excluded INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS tx_merchant ON transactions(merchant);
+CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rules (
   id INTEGER PRIMARY KEY, merchant TEXT NOT NULL, amount REAL,
   category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE);
 `;
 
 export function openDb(dir) {
-  if (dir) mkdirSync(dir, { recursive: true });
+  if (dir) {
+    // רק המשתמש שמריץ את השרת יכול לקרוא את הנתונים
+    process.umask(0o077);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o700);
+    for (const f of readdirSync(dir)) {
+      if (/^backup-[\w-]+\.db$/.test(f)) rmSync(join(dir, f)); // הורדת גיבוי שנקטעה
+      else if (/^expenses\.db/.test(f)) chmodSync(join(dir, f), 0o600);
+    }
+  }
   const db = new DatabaseSync(dir ? join(dir, 'expenses.db') : ':memory:');
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;');
   db.exec(SCHEMA);
   if (!db.prepare('SELECT 1 FROM categories').get()) {
     const add = db.prepare('INSERT INTO categories (key, name, color) VALUES (?, ?, ?)');

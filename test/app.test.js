@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, materializeRecurring } from '../src/db.js';
@@ -33,7 +33,7 @@ async function serve(db, sync = createSync(db, config, async () => ({ success: t
     if (res.headers.get('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
     return { status: res.status, body: await res.json() };
   };
-  return { call, close: () => server.close(), login: () => call('POST', '/login', { password: config.password }) };
+  return { call, url: `http://127.0.0.1:${server.address().port}/api`, close: () => server.close(), login: () => call('POST', '/login', { password: config.password }) };
 }
 
 test('ייבוא חוזר לא יוצר כפילויות, ושתי קניות זהות נשמרות', () => {
@@ -157,6 +157,50 @@ test('בלי התחברות אין גישה, ובקשה מאתר אחר נדחי
   for (let i = 0; i < 8; i++) await app.call('POST', '/login', { password: 'wrong' });
   assert.equal((await app.login()).status, 429);
   app.close();
+});
+
+test('יציאה מבטלת את ההתחברות בשרת, ויציאה מכל המכשירים מבטלת את כולן', async () => {
+  const { db } = setupDb();
+  const app = await serve(db);
+  const login = async () => (await fetch(`${app.url}/login`, { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ password: config.password }) })).headers.get('set-cookie').split(';')[0];
+  const state = async (cookie) => (await fetch(`${app.url}/state`, { headers: { cookie } })).status;
+  const post = (path, cookie) => fetch(`${app.url}${path}`, { method: 'POST', headers: { 'X-App': '1', cookie } });
+  const [a, b, c] = [await login(), await login(), await login()];
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM sessions').all()).includes(a.split('=')[1]));
+  await post('/logout', a);
+  assert.deepEqual([await state(a), await state(b)], [401, 200]);
+  assert.equal((await post('/logout-all', a)).status, 401);
+  await post('/logout-all', b);
+  assert.deepEqual([await state(b), await state(c)], [401, 401]);
+  app.close();
+});
+
+test('ניחוש סיסמה מהרבה כתובות נחסם, ובקשה שבורה לא חושפת פרטים', async () => {
+  const { db } = setupDb();
+  const app = await serve(db);
+  assert.equal((await app.login()).status, 200);
+  const post = (body, ip) => fetch(`${app.url}/login`, { method: 'POST', headers: { 'X-App': '1', 'Content-Type': 'application/json', 'X-Forwarded-For': ip }, body });
+  const broken = await post('{"password":"my-secret', '10.0.0.1');
+  assert.equal(broken.status, 400);
+  assert.deepEqual(await broken.json(), { error: 'הבקשה לא תקינה' });
+  let answered = 0;
+  for (let i = 0; i < 100; i++) if ((await post(JSON.stringify({ password: i % 2 ? { toString: 1 } : `x${i}` }), `10.0.1.${i}`)).status === 401) answered++;
+  assert.equal(answered, 60);
+  assert.equal((await app.call('GET', '/state')).status, 200); // מי שמחובר ממשיך לעבוד
+  app.close();
+});
+
+test('קובצי הנתונים קריאים רק למי שמריץ את השרת', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'expenses-'));
+  openDb(dir).close();
+  chmodSync(join(dir, 'expenses.db'), 0o644);
+  writeFileSync(join(dir, 'backup-abc.db'), '');
+  const db = openDb(dir);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assert.equal(statSync(join(dir, 'expenses.db')).mode & 0o777, 0o600);
+  assert.ok(!existsSync(join(dir, 'backup-abc.db')));
+  db.close();
+  rmSync(dir, { recursive: true });
 });
 
 test('פרטי התחברות מוצפנים ולא נשלחים לדפדפן', async () => {

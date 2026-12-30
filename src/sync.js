@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { COMPANIES, isCardBill } from './companies.js';
 import { normalizeMerchant } from './categorize.js';
 import { categorizer, transact } from './db.js';
 import { decrypt } from './crypto.js';
+import { openBrowser } from './browser.js';
 import { localDate } from './dates.js';
 
 const ERRORS = {
@@ -68,29 +68,21 @@ export function saveAccounts(db, connection, accounts) {
   });
 }
 
-function browserPath() {
-  const candidates = [
-    process.env.PUPPETEER_EXECUTABLE_PATH,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-  ];
-  return candidates.find((p) => p && existsSync(p));
-}
-
 export async function scrape(company, credentials, startDate) {
-  const executablePath = browserPath();
-  if (!executablePath) return { success: false, errorMessage: 'לא נמצא דפדפן Chrome או Chromium בשרת.' };
-  const { createScraper } = (await import('israeli-bank-scrapers-core')).default;
-  return createScraper({
-    companyId: company,
-    startDate,
-    combineInstallments: false,
-    executablePath,
-    defaultTimeout: 90_000,
-    args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
-  }).scrape(credentials);
+  const opened = await openBrowser();
+  if (!opened) return { success: false, errorMessage: 'לא נמצא דפדפן Chrome או Chromium בשרת.' };
+  try {
+    const { createScraper } = (await import('israeli-bank-scrapers-core')).default;
+    return await createScraper({
+      companyId: company,
+      startDate,
+      combineInstallments: false,
+      browser: opened.browser,
+      defaultTimeout: 90_000,
+    }).scrape(credentials);
+  } finally {
+    await opened.close();
+  }
 }
 
 export function createSync(db, config, scraper = scrape) {

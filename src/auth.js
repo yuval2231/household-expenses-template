@@ -1,24 +1,29 @@
+import { randomBytes } from 'node:crypto';
 import { safeEqual, sign } from './crypto.js';
 
 const DAYS = 30;
 const WINDOW = 15 * 60_000;
 const MAX_FAILS = 8;
+// תקרה לכל הכתובות יחד, נגד מי שמנחש מהרבה כתובות. מי שכבר מחובר לא מושפע
+const MAX_TOTAL = 60;
 
-export function createAuth(config) {
-  // החלפת הסיסמה מנתקת את כל המכשירים
+export function createAuth(db, config) {
+  // רק טביעת האצבע של ההתחברות נשמרת. החלפת הסיסמה או המפתח מנתקת את כל המכשירים
   const secret = `session:${config.password}:${config.encryptionKey}`;
+  const name = config.secureCookie ? '__Host-session' : 'session';
+  const read = new RegExp(`(?:^|;\\s*)${name}=([\\w-]+)`);
   const fails = new Map();
+  let total = { count: 0, until: 0 };
 
+  const idOf = (req) => { const token = read.exec(req.headers.cookie || '')?.[1]; return token ? sign(token, secret) : null; };
   const valid = (req) => {
     if (config.demo) return true;
-    const token = /(?:^|;\s*)session=([^;]+)/.exec(req.headers.cookie || '')?.[1];
-    if (!token) return false;
-    const [exp, mac] = token.split('.');
-    return Boolean(mac) && safeEqual(mac, sign(exp, secret)) && Number(exp) > Date.now();
+    const id = idOf(req);
+    return Boolean(id && db.prepare('SELECT 1 FROM sessions WHERE id = ? AND expires > ?').get(id, Date.now()));
   };
 
   const cookie = (value, maxAge) =>
-    `session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${config.secureCookie ? '; Secure' : ''}`;
+    `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${config.secureCookie ? '; Secure' : ''}`;
 
   return {
     valid,
@@ -26,19 +31,31 @@ export function createAuth(config) {
     login(req, res) {
       const now = Date.now();
       for (const [ip, f] of fails) if (f.until < now) fails.delete(ip);
+      if (total.until < now) total = { count: 0, until: now + WINDOW };
       const f = fails.get(req.ip) || { count: 0, until: now + WINDOW };
-      if (f.count >= MAX_FAILS) return res.status(429).json({ error: 'יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.' });
-      if (!safeEqual(req.body?.password ?? '', config.password)) {
+      if (f.count >= MAX_FAILS || total.count >= MAX_TOTAL) return res.status(429).json({ error: 'יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.' });
+      const given = req.body?.password;
+      if (typeof given !== 'string' || !safeEqual(given, config.password)) {
         f.count++;
         fails.set(req.ip, f);
+        if (++total.count === MAX_TOTAL) console.warn('[auth] הכניסה נחסמה לרבע שעה אחרי ניסיונות רבים');
         return res.status(401).json({ error: 'הסיסמה לא נכונה' });
       }
       fails.delete(req.ip);
-      const exp = String(now + DAYS * 86_400_000);
-      res.setHeader('Set-Cookie', cookie(`${exp}.${sign(exp, secret)}`, DAYS * 86_400));
+      const token = randomBytes(32).toString('base64url');
+      db.prepare('DELETE FROM sessions WHERE expires <= ?').run(now);
+      db.prepare('INSERT INTO sessions (id, expires) VALUES (?, ?)').run(sign(token, secret), now + DAYS * 86_400_000);
+      res.setHeader('Set-Cookie', cookie(token, DAYS * 86_400));
       res.json({ ok: true });
     },
-    logout(_req, res) {
+    logout(req, res) {
+      const id = idOf(req);
+      if (id) db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+      res.setHeader('Set-Cookie', cookie('', 0));
+      res.json({ ok: true });
+    },
+    logoutAll(_req, res) {
+      db.exec('DELETE FROM sessions');
       res.setHeader('Set-Cookie', cookie('', 0));
       res.json({ ok: true });
     },

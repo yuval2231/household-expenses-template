@@ -9,8 +9,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -20,7 +20,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: docker build -t household-expenses .
       # 512MB הוא גודל השרת בתוכנית החינמית של Railway
       - name: השרת עולה וה-Chromium נפתח ב-512MB
@@ -28,6 +28,6 @@ jobs:
           docker run -d --name app -m 512m --memory-swap 512m -p 3000:3000 -e APP_PASSWORD=ci-only-password -e ENCRYPTION_KEY=$(openssl rand -hex 32) -e DATA_DIR=/data household-expenses
           for i in $(seq 1 15); do curl -fs localhost:3000/healthz && break; sleep 1; done
           curl -fs localhost:3000/healthz
-          docker exec app chromium --headless --no-sandbox --disable-dev-shm-usage --virtual-time-budget=10000 --dump-dom http://localhost:3000/ | grep -q 'type="password"'
+          docker exec app node scripts/check-browser.js
           docker exec app cat /sys/fs/cgroup/memory.peak
           test "$(docker inspect -f '{{.State.OOMKilled}}' app)" = false

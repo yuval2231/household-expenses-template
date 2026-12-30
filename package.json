@@ -4,7 +4,9 @@
   "private": true,
   "description": "מעקב הוצאות משותף לבית, עם ייבוא מחברות האשראי בישראל",
   "type": "module",
-  "engines": { "node": ">=22.22.2" },
+  "engines": {
+    "node": ">=22.22.2"
+  },
   "scripts": {
     "start": "node server.js",
     "demo": "node scripts/demo.js",
@@ -13,6 +15,7 @@
   },
   "dependencies": {
     "express": "^5.3.0",
-    "israeli-bank-scrapers-core": "6.13.3"
+    "israeli-bank-scrapers-core": "6.13.3",
+    "puppeteer-core": "24.43.1"
   }
 }

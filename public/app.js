@@ -9,7 +9,8 @@ const NONE = { id: 0, name: 'לא מסווג', color: '#B3BECA' };
 const FRESH = { period: 'month', from: '', to: '', owner: 'all', cards: [], hidden: [] };
 
 let S;
-let filter = { ...FRESH, ...JSON.parse(localStorage.getItem('filter') || '{}') };
+const saved = () => { try { return JSON.parse(localStorage.getItem('filter')) || {}; } catch { return {}; } };
+let filter = { ...FRESH, ...saved() };
 let list = { search: '', sort: 'date', limit: 100 };
 let poll;
 let month = null; // החודש שמוצג בסקירה. null הוא החודש הנוכחי
@@ -216,7 +217,7 @@ function settings() {
     <ul class="items">${S.people.map((p) => html`<li><input type="color" value="${p.color}" data-change="person-color" data-id="${p.id}" aria-label="צבע של ${p.name}"><input value="${p.name}" data-change="person-name" data-id="${p.id}" aria-label="שם" maxlength="30">${!solo() && html`<button class="link danger" data-act="delete-person" data-id="${p.id}">הסרה</button>`}</li>`)}</ul>
     <form data-form="person" class="row"><input name="name" placeholder="שם נוסף" aria-label="שם נוסף" required maxlength="30" style="flex:1;width:auto"><button class="btn">הוספה</button></form></section>
   <section class="panel"><div class="panel-head"><h2>גיבוי ויציאה</h2></div>
-    <div class="row">${!S.demo && html`<a class="btn" href="/api/backup" download>הורדת גיבוי</a><button class="btn" data-act="logout">יציאה</button>`}<span class="muted">הגיבוי כולל את כל ההוצאות. פרטי ההתחברות שבו מוצפנים.</span></div></section>`;
+    <div class="row">${!S.demo && html`<a class="btn" href="/api/backup" download>הורדת גיבוי</a><button class="btn" data-act="logout">יציאה</button><button class="link danger" data-act="logout-all">יציאה מכל המכשירים</button>`}<span class="muted">הגיבוי כולל את כל ההוצאות. פרטי ההתחברות שבו מוצפנים.</span></div></section>`;
 }
 
 /* ---------- חלונות ---------- */
@@ -371,6 +372,7 @@ const ACT = {
   'delete-recurring': (id) => confirmBox('להפסיק את ההוצאה הקבועה?', 'חיובים שכבר נוספו יישארו.', 'הפסקה', () => api('DELETE', `/recurring/${id}`)),
   'delete-rule': (id) => mutate('DELETE', `/rules/${id}`, null, 'הכלל נמחק'),
   'delete-tx': (id, el) => { el.closest('dialog').close(); confirmBox('למחוק את ההוצאה?', 'אי אפשר לבטל את המחיקה.', 'מחיקה', () => api('DELETE', `/transactions/${id}`)); },
+  'logout-all': () => confirmBox('לצאת מכל המכשירים?', 'בכל טלפון ומחשב יהיה צריך להזין שוב את הסיסמה, גם כאן.', 'יציאה מהכול', () => api('POST', '/logout-all')),
   logout: async () => { await api('POST', '/logout'); location.reload(); },
 };
 const toggle = (arr, v, on) => (on ? [...new Set([...arr, v])] : arr.filter((x) => x !== v));
@@ -415,6 +417,7 @@ document.addEventListener('submit', (e) => {
   guard(() => mutate('POST', kind === 'person' ? '/people' : '/categories', data, 'נוסף'));
 });
 window.addEventListener('hashchange', () => {
+  if (!S) return; // מסך הכניסה עדיין פתוח
   if (beforeDrill && page() !== 'transactions') {
     const back = beforeDrill;
     beforeDrill = null;
