@@ -117,3 +117,55 @@ test('כתובת צפייה חייבת להיות מוצפנת', () => {
   assert.equal(viewerUrl('http://abc.up.railway.app'), null);
   assert.equal(viewerUrl('http://127.0.0.1:3000'), 'http://127.0.0.1:3000');
 });
+
+test('הוצאה מהטלפון נשמרת במחשב פעם אחת, והשרת לא יכול לקרוא או לזייף אותה', async () => {
+  const { createCipheriv, randomBytes } = await import('node:crypto');
+  const dir = mkdtempSync(join(tmpdir(), 'viewer-'));
+  const db = localDb();
+  const publisher = createPublisher(db, config), secret = publisher.secret();
+  const server = await listen(createViewer({ dir, secret }));
+  await publisher.connect(server.url);
+  const key = publisher.link().split('#k=')[1], token = readToken(key);
+  const sealItem = (id, b, k = key) => {
+    const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', derive(k, 'add'), iv);
+    c.setAAD(Buffer.from(`household-expenses/add/1/${id}`));
+    return Buffer.concat([iv, c.update(JSON.stringify(b)), c.final(), c.getAuthTag()]);
+  };
+  const call = (method, path, body, auth = token) => fetch(`${server.url}/api/inbox${path}`, { method, body, headers: { Authorization: `Bearer ${auth}` } });
+  const id = crypto.randomUUID(), expense = { description: 'קפה-סימן', amount: 18, date: '2026-12-02', owner: '1', categoryId: 9999, byCard: false };
+  const sealed = sealItem(id, expense);
+  assert.equal((await call('PUT', `/${id}`, sealed, 'x'.repeat(43))).status, 401);
+  assert.equal((await call('GET', '', undefined, 'x'.repeat(43))).status, 401);
+  assert.equal((await call('PUT', '/../../x', sealed)).status, 404);
+  assert.equal((await call('PUT', `/${id}`, Buffer.alloc(5000))).status, 413);
+  assert.equal((await call('PUT', `/${id}`, sealed)).status, 200);
+  assert.ok(!readFileSync(join(dir, `inbox-${id}.bin`)).includes('קפה'));
+  // פריט שהשרת ממציא, ופריט אמיתי שהועבר למזהה אחר
+  await call('PUT', `/${crypto.randomUUID()}`, sealItem('x', expense, randomBytes(32).toString('base64url')));
+  await call('PUT', `/${crypto.randomUUID()}`, sealed);
+
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await publisher.publish();
+    await call('PUT', `/${id}`, sealed); // השרת מחזיר פריט ישן
+    await publisher.publish();
+  } finally { console.error = original; }
+  const rows = db.prepare("SELECT * FROM transactions WHERE uid LIKE 'phone:%'").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].amount, 18);
+  assert.deepEqual(await (await call('GET', '')).json(), []);
+  // גם אחרי מחיקה במחשב היא לא חוזרת
+  db.exec("DELETE FROM transactions WHERE uid LIKE 'phone:%'");
+  await call('PUT', `/${id}`, sealed);
+  await publisher.publish();
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE uid LIKE 'phone:%'").get().n, 0);
+  // הוצאה שחיכתה בזמן ניתוק הטלפונים לא הולכת לאיבוד
+  const late = crypto.randomUUID();
+  await call('PUT', `/${late}`, sealItem(late, expense));
+  await publisher.rotate();
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM transactions WHERE uid = ?').get(`phone:${late}`).n, 1);
+  assert.equal((await call('GET', '')).status, 401);
+  server.close();
+  rmSync(dir, { recursive: true });
+});

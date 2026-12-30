@@ -21,8 +21,9 @@ const sync = createSync(db, config, undefined, () => publisher?.schedule());
 if (!config.demo) {
   if (process.env.BROWSER_WRAPPER) console.log(canIsolate() ? 'הדפדפן מבודד: משתמש נפרד, בלי גישה לנתונים ולמפתח.' : 'אזהרה: אי אפשר לבודד את הדפדפן, ולכן הייבוא לא יפעל.');
   setTimeout(() => sync.runDue(), 10_000).unref();
-  setInterval(() => { sync.runDue(); publisher?.tick(); }, 15 * 60_000).unref();
-  if (publisher) setTimeout(publisher.tick, 5000).unref();
+  setInterval(() => sync.runDue(), 15 * 60_000).unref();
+  // פעם בדקה, כדי שהוצאה מהטלפון תיקלט מהר. עותק חדש עולה רק אם משהו השתנה
+  if (publisher) { setTimeout(publisher.tick, 5000).unref(); setInterval(publisher.tick, 60_000).unref(); }
 }
 
 const server = createApp(db, config, sync, publisher).listen(config.port, config.host, () => console.log(`האפליקציה פועלת: http://localhost:${config.port}`));

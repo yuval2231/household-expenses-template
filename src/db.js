@@ -24,13 +24,18 @@ CREATE TABLE IF NOT EXISTS transactions (
   amount REAL, original_amount REAL, original_currency TEXT,
   installment INTEGER, installments INTEGER, hint TEXT, memo TEXT,
   category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
-  category_by TEXT NOT NULL DEFAULT 'auto', owner TEXT, note TEXT, excluded INTEGER NOT NULL DEFAULT 0);
+  category_by TEXT NOT NULL DEFAULT 'auto', owner TEXT, note TEXT, excluded INTEGER NOT NULL DEFAULT 0,
+  by_card INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS tx_merchant ON transactions(merchant);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rules (
   id INTEGER PRIMARY KEY, merchant TEXT NOT NULL, amount REAL,
   category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS not_same (
+  manual_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  import_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE, PRIMARY KEY (manual_id, import_id));
 `;
 
 export function openDb(dir) {
@@ -47,6 +52,8 @@ export function openDb(dir) {
   const db = new DatabaseSync(dir ? join(dir, 'expenses.db') : ':memory:');
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;');
   db.exec(SCHEMA);
+  // נתונים שנוצרו בגרסה קודמת
+  if (!db.prepare('PRAGMA table_info(transactions)').all().some((c) => c.name === 'by_card')) db.exec('ALTER TABLE transactions ADD COLUMN by_card INTEGER NOT NULL DEFAULT 0');
   if (!db.prepare('SELECT 1 FROM categories').get()) {
     const add = db.prepare('INSERT INTO categories (key, name, color) VALUES (?, ?, ?)');
     for (const row of DEFAULT_CATEGORIES) add.run(...row);

@@ -1,6 +1,7 @@
-import { createCipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { decrypt, encrypt } from './crypto.js';
+import { matchCards, receive } from './expenses.js';
 import { viewerState } from './state.js';
 
 // הטלפון מחשב את אותם ערכים ב-public/viewer.js. שינוי כאן מחייב שינוי שם
@@ -13,6 +14,14 @@ export function seal(state, key) {
   const c = createCipheriv('aes-256-gcm', derive(key, 'data'), iv);
   c.setAAD(AAD);
   return Buffer.concat([iv, c.update(gzipSync(JSON.stringify(state))), c.final(), c.getAuthTag()]);
+}
+
+/** פותח הוצאה שהטלפון שלח. המזהה חתום יחד עם התוכן, ולכן השרת לא יכול להחליף ביניהם. */
+export function openItem(id, raw, key) {
+  const d = createDecipheriv('aes-256-gcm', derive(key, 'add'), raw.subarray(0, 12), { authTagLength: 16 });
+  d.setAAD(Buffer.from(`household-expenses/add/1/${id}`));
+  d.setAuthTag(raw.subarray(-16));
+  return JSON.parse(Buffer.concat([d.update(raw.subarray(12, -16)), d.final()]));
 }
 
 export function viewerUrl(text) {
@@ -34,13 +43,15 @@ export function createPublisher(db, config) {
   let timer;
   let chain = Promise.resolve();
 
-  async function send(v, method, body, headers = {}) {
+  async function send(v, method, body, headers = {}, path = 'snapshot') {
     let res;
     try {
-      res = await fetch(`${v.url}/api/snapshot`, { method, body, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { Authorization: `Bearer ${v.secret}`, ...headers } });
+      res = await fetch(`${v.url}/api/${path}`, { method, body, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { Authorization: `Bearer ${v.secret}`, ...headers } });
     } catch { throw new Error('אין חיבור לשרת הצפייה. בדקו את הכתובת ואת האינטרנט.'); }
     if (res.status === 401) throw new Error('שרת הצפייה לא מזהה את קוד ההעלאה. בדקו את UPLOAD_SECRET ב-Railway.');
+    if (res.status === 404 && path === 'inbox') return null; // שרת צפייה מגרסה קודמת
     if (!res.ok) throw new Error(`שרת הצפייה החזיר שגיאה ${res.status}.`);
+    return res;
   }
 
   async function upload(v, force) {
@@ -60,9 +71,27 @@ export function createPublisher(db, config) {
       throw e;
     }
   }
+  /** קולט הוצאות שנוספו בטלפון, מעלה את המצב החדש, ורק אז מוחק אותן מהשרת. */
+  async function exchange(v, force) {
+    const items = await collect(v);
+    await upload(v, force);
+    for (const id of items) await send(v, 'DELETE', undefined, {}, `inbox/${id}`);
+  }
+  async function collect(v) {
+    let items;
+    try { items = await (await send(v, 'GET', undefined, {}, 'inbox'))?.json() || []; } catch (e) { last = { ...last, hash: null, error: e.message }; throw e; }
+    const ids = items.map((i) => String(i.id)).filter((id) => /^[0-9a-f-]{36}$/.test(id));
+    for (const { id, data } of items.filter((i) => ids.includes(i.id))) {
+      let b;
+      try { b = openItem(id, Buffer.from(String(data), 'base64'), v.key); } catch { console.error('[phone] פריט שלא נחתם במפתח של הבית נדחה'); continue; }
+      receive(db, id, b);
+    }
+    if (ids.length) matchCards(db);
+    return ids;
+  }
   // העלאה אחת בכל פעם, כדי שגרסה ישנה לא תדרוס חדשה
   const queue = (fn) => { const p = chain.then(fn); chain = p.catch(() => {}); return p; };
-  const publish = (force = false) => queue(async () => { const v = read(); if (v?.url) await upload(v, force); });
+  const publish = (force = false) => queue(async () => { const v = read(); if (v?.url) await exchange(v, force); });
 
   return {
     publish,
@@ -88,12 +117,15 @@ export function createPublisher(db, config) {
     link() { const v = read(); return v?.url ? `${v.url}/#k=${v.key}` : null; },
     /** מפתח חדש. טלפונים שחוברו קודם לא יוכלו לקרוא יותר. */
     rotate: () => queue(async () => {
-      const v = { ...read(), key: newKey() };
+      const old = read();
+      await exchange(old, false); // מה שנוסף עם המפתח הישן
+      const v = { ...old, key: newKey() };
       await upload(v, true);
       write(v);
     }),
     disconnect: () => queue(async () => {
       const v = read();
+      if (v?.url) await collect(v).catch(() => {});
       db.prepare("DELETE FROM settings WHERE key = 'viewer'").run();
       last = { hash: null, at: null, error: null };
       // גם אם השרת כבר לא קיים, אפשר להפסיק ולהתחיל מחדש

@@ -3,6 +3,7 @@ import { COMPANIES, isCardBill } from './companies.js';
 import { normalizeMerchant } from './categorize.js';
 import { categorizer, transact } from './db.js';
 import { decrypt } from './crypto.js';
+import { matchCards } from './expenses.js';
 import { openBrowser } from './browser.js';
 import { localDate } from './dates.js';
 
@@ -125,6 +126,7 @@ export function createSync(db, config, scraper = scrape, onChange = () => {}) {
         return finish('error', message, BLOCKING.has(result.errorType));
       }
       const added = saveAccounts(db, c, result.accounts || []);
+      matchCards(db);
       console.log(`[sync] ${c.company} #${id}: ${added} עסקאות חדשות`);
       finish('ok', null, false);
     } catch (e) {

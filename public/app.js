@@ -1,6 +1,6 @@
 import { addMonths, api, counted, dayName, daysIn, groupSum, html, money, moneyExact, monthName, percent, rangeOf, sum } from './lib.js';
 import { bars, donut, monthColumns } from './charts.js';
-import { forget, keyIn, known, pair, snapshot } from './viewer.js';
+import { cancelExpense, forget, keyIn, needs, pair, sendExpense, snapshot } from './viewer.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const root = $('#app');
@@ -37,7 +37,7 @@ const ownerName = (id) => owners().find((o) => o.id === id)?.name || 'משותף
 const cardName = (c) => c.label || `${S.companies[c.company].name} ${c.number.slice(-4)}`;
 const source = (t) => {
   const c = S.cards.find((x) => x.id === t.card_id);
-  return c ? cardName(c) : t.source === 'recurring' ? 'הוצאה קבועה' : 'נוסף ידנית';
+  return c ? cardName(c) : t.source === 'recurring' ? 'הוצאה קבועה' : t.by_card ? 'נוסף ידנית, באשראי' : 'נוסף ידנית';
 };
 
 /* ---------- סינון ---------- */
@@ -84,14 +84,15 @@ function filterBar() {
 const amountText = (t) => (t.amount === null ? `${t.original_amount} ${t.original_currency}` : moneyExact(t.amount));
 const txRow = (t, brief = false) => html`<button class="tx ${brief ? 'brief' : ''} ${t.excluded ? 'out' : ''}" data-act="edit" data-id="${t.id}">
   <span class="num when">${dayName(t.date)}</span>
-  <span class="what">${t.description}${t.installments ? html` <span class="tag">תשלום ${t.installment} מתוך ${t.installments}</span>` : ''}${t.excluded ? html` <span class="tag">לא נספר</span>` : ''}${t.amount === null ? html` <span class="tag">חסר סכום בשקלים</span>` : ''}
+  <span class="what">${t.description}${t.installments ? html` <span class="tag">תשלום ${t.installment} מתוך ${t.installments}</span>` : ''}${t.excluded ? html` <span class="tag">לא נספר</span>` : ''}${t.amount === null ? html` <span class="tag">חסר סכום בשקלים</span>` : ''}${t.pending ? html` <span class="tag">ממתינה למחשב</span>` : ''}
     <small>${brief ? html`<span class="dot small" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}` : source(t)}${!solo() ? html`<span class="${brief ? '' : 'narrow'}"> · ${ownerName(t.owner)}</span>` : ''}${t.note ? ` · ${t.note}` : ''}</small></span>
   ${!brief && html`<span class="cat"><span class="dot" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}</span><span class="who">${solo() ? '' : ownerName(t.owner)}</span>`}
   <span class="num">${amountText(t)}</span></button>`;
 
-const addButton = () => !VIEWER && html`<button class="btn primary" data-act="add">הוספת הוצאה</button>`;
+const addButton = () => (!VIEWER || S.canAdd) && html`<button class="btn primary" data-act="add">הוספת הוצאה</button>`;
+const doubtNotice = () => S.doubts?.length > 0 && html`<div class="notice"><span>${S.doubts.length === 1 ? 'הוצאה אחת שהוספתם אולי כבר הגיעה' : `${S.doubts.length} הוצאות שהוספתם אולי כבר הגיעו`} מחברת האשראי.</span><button class="btn" data-act="doubt">לבדיקה</button></div>`;
 const stale = () => VIEWER && Date.now() - Date.parse(S.publishedAt) > 3 * 86_400_000 && html`<div class="notice warn"><span>הנתונים מ-${stamp(S.publishedAt)}. הם יתעדכנו כשהמחשב יידלק.</span></div>`;
-const emptyData = () => VIEWER ? html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>הן יופיעו אחרי הייבוא הראשון במחשב.</p></div>` : html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>חברו כרטיס אשראי בהגדרות, או הוסיפו הוצאה ידנית.</p>
+const emptyData = () => VIEWER ? html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>הן יופיעו אחרי הייבוא הראשון במחשב.</p>${addButton()}</div>` : html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>חברו כרטיס אשראי בהגדרות, או הוסיפו הוצאה ידנית.</p>
   <div class="row"><a class="btn primary" href="#settings">חיבור כרטיס</a><button class="btn" data-act="add">הוספת הוצאה</button></div></div>`;
 
 /* ---------- סקירה ---------- */
@@ -117,7 +118,7 @@ function overview() {
       <button class="btn icon" data-act="month" data-id="${addMonths(ym, 1)}" aria-label="לחודש הבא" ${current ? 'disabled' : ''}><span aria-hidden="true">‹</span></button>
       ${!current && html`<button class="link" data-act="month" data-id="${latest}">לחודש הנוכחי</button>`}</div>
     <p class="muted">${current ? `1 עד ${day} בחודש` : 'חודש מלא'}${importing ? ' · מייבא עכשיו עסקאות…' : updated ? ` · עודכן ${stamp(updated)}` : ''}</p></div>${addButton()}</div>
-    ${stale()}
+    ${stale()}${doubtNotice()}
     ${broken > 0 && html`<div class="notice warn"><span>${broken === 1 ? 'חיבור אחד לא התעדכן.' : `${broken} חיבורים לא התעדכנו.`} הסכומים עשויים להיות חלקיים.${VIEWER ? ' אפשר לתקן במחשב.' : ''}</span>${!VIEWER && html`<a class="btn" href="#settings">לבדיקה</a>`}</div>`}
     ${!S.transactions.length ? emptyData() : html`
     ${!now.length && html`<div class="notice"><span>אין הוצאות ב${monthName(ym)}.</span>${lastActive && html`<button class="btn" data-act="month" data-id="${lastActive}">ל${monthName(lastActive)}</button>`}</div>`}
@@ -194,7 +195,7 @@ function txList() {
     ${!found.length && html`<p class="empty">${allCats().every((c) => filter.hidden.includes(c)) ? 'לא נבחרו קטגוריות. סמנו אחת או יותר בסינון.' : list.search.trim() ? `לא נמצאו עסקאות עבור "${list.search.trim()}" בסינון הנוכחי.` : 'אין עסקאות בסינון הנוכחי.'}</p><p class="center"><button class="btn" data-act="search-all">${list.search.trim() ? 'חיפוש בכל התקופה' : 'הצגת כל העסקאות'}</button></p>`}
     ${found.length > list.limit && html`<div class="empty"><button class="btn" data-act="more">הצגת עוד</button></div>`}`;
 }
-const transactions = () => html`<div class="head"><h1>עסקאות</h1>${addButton()}</div>
+const transactions = () => html`<div class="head"><h1>עסקאות</h1>${addButton()}</div>${doubtNotice()}
   ${!S.transactions.length ? emptyData() : html`${filterBar()}
   <div class="row"><input type="search" id="search" placeholder="חיפוש לפי בית עסק, קטגוריה או סכום" aria-label="חיפוש" value="${list.search}" style="flex:1;min-width:200px;width:auto">
     <div class="seg" role="group" aria-label="מיון"><button data-act="sort" data-id="date" aria-pressed="${list.sort === 'date'}">לפי תאריך</button><button data-act="sort" data-id="amount" aria-pressed="${list.sort === 'amount'}">לפי סכום</button></div></div>
@@ -211,10 +212,10 @@ const phonePanel = () => {
   return html`<section class="panel"><div class="panel-head"><h2>צפייה מהטלפון</h2>${v.connected ? html`<button class="btn primary" data-act="phone-link">חיבור טלפון</button>` : html`<button class="btn primary" data-act="phone-setup">הגדרה</button>`}</div>
     ${v.connected ? html`<p class="${v.error ? 'error' : 'muted'}">${v.error || `${v.url.replace('https://', '')}${v.at ? ` · הועלה ${stamp(v.at)}` : ''}`}</p>
       <div class="row"><button class="btn" data-act="phone-publish">העלאה עכשיו</button><button class="link danger" data-act="phone-rotate">ניתוק כל הטלפונים</button><button class="link danger" data-act="phone-off">הפסקת הצפייה</button></div>`
-    : html`<p class="muted">לטלפון עולה עותק מוצפן של ההוצאות, לצפייה בלבד. פרטי הכניסה לחברות נשארים במחשב.</p>`}</section>`;
+    : html`<p class="muted">לטלפון עולה עותק מוצפן של ההוצאות, ואפשר גם להוסיף ממנו הוצאות. פרטי הכניסה לחברות נשארים במחשב.</p>`}</section>`;
 };
 const viewerSettings = () => html`<h1>הגדרות</h1><section class="panel"><div class="panel-head"><h2>הטלפון הזה</h2></div>
-  <p class="muted">צפייה בלבד. קטגוריות, חיבורים והוצאות ידניות משנים במחשב.<br>הנתונים מ-${stamp(S.publishedAt)}.</p><p><button class="btn danger" data-act="phone-forget">ניתוק הטלפון הזה</button></p></section>`;
+  <p class="muted">מכאן רואים הוצאות ומוסיפים חדשות. את כל השאר משנים במחשב.<br>הנתונים מ-${stamp(S.publishedAt)}.</p><p><button class="btn danger" data-act="phone-forget">ניתוק הטלפון הזה</button></p></section>`;
 
 function settings() {
   if (VIEWER) return viewerSettings();
@@ -294,7 +295,8 @@ function viewTx(t) {
   dialog(html`<h2>${t.description}</h2><p><b class="num">${amountText(t)}</b> · ${dayName(t.date)}</p>
     <p><span class="dot" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}${solo() ? '' : ` · ${ownerName(t.owner)}`}</p>
     <p class="muted">${source(t)}${t.excluded ? ' · לא נכלל בסכומים' : ''}${t.memo ? html`<br>${t.memo}` : ''}${t.note ? html`<br>${t.note}` : ''}</p>
-    <div class="row"><button type="button" class="btn" data-close autofocus>סגירה</button></div>`);
+    ${t.pending ? html`<p class="muted">תישמר במחשב כשהוא יידלק.</p>` : ''}
+    <div class="row"><button type="button" class="btn" data-close autofocus>סגירה</button>${t.pending ? html`<button type="button" class="btn danger" data-act="cancel-tx" data-id="${t.id}">ביטול ההוצאה</button>` : ''}</div>`);
 }
 function editTx(t) {
   const foreign = t.source === 'import' && t.original_currency && t.original_currency !== 'ILS';
@@ -325,16 +327,35 @@ function editTx(t) {
 
 const expenseFields = html`<label class="field">על מה<input name="description" required maxlength="80"></label>`;
 const ownerField = () => (solo() ? '' : html`<label class="field">של מי ההוצאה${ownerSelect('shared')}</label>`);
+// הוצאה באשראי תגיע גם מחברת האשראי. הסימון מאפשר לחבר ביניהן ולא לספור פעמיים
+const paidField = () => (S.cards.length || S.connections.length) > 0 && html`<fieldset><legend>איך שילמתם</legend>
+  <label class="check"><input type="radio" name="paid" value="card" required><span>באשראי. כשהחיוב יגיע מחברת האשראי, הוא יחליף את ההוצאה הזאת.</span></label>
+  <label class="check"><input type="radio" name="paid" value="other"><span>במזומן, בביט או בדרך אחרת</span></label></fieldset>`;
 const ownerValue = (data) => data.owner || String(S.people[0].id);
 
 function addTx() {
+  const id = crypto.randomUUID(), today = VIEWER ? new Date().toLocaleDateString('en-CA') : S.today;
   dialog(html`<h2>הוספת הוצאה</h2>${expenseFields}
-    <div class="grid2"><label class="field">סכום בשקלים<input name="amount" type="number" step="0.01" required dir="ltr"></label><label class="field">תאריך<input name="date" type="date" required value="${S.today}"></label></div>
-    <label class="field">קטגוריה${catSelect(null)}</label>${newCat}${ownerField()}${actions('הוספה')}`,
+    <div class="grid2"><label class="field">סכום בשקלים<input name="amount" type="number" inputmode="decimal" step="0.01" required dir="ltr"></label><label class="field">תאריך<input name="date" type="date" required value="${today}"></label></div>
+    ${paidField()}<label class="field">קטגוריה (לא חובה)${catSelect(null, !VIEWER)}</label>${newCat}${ownerField()}${actions('הוספה')}`,
   async (data) => {
-    await api('POST', '/transactions', { ...data, amount: Number(data.amount), categoryId: await categoryId(data), owner: ownerValue(data) });
-    toast('ההוצאה נוספה');
+    const expense = { description: data.description.trim(), date: data.date, amount: Number(data.amount), byCard: data.paid === 'card', categoryId: await categoryId(data), owner: ownerValue(data) };
+    if (VIEWER) {
+      if (!expense.description || !expense.amount) throw new Error('צריך למלא על מה וסכום');
+      await sendExpense(id, expense);
+      return toast('ההוצאה נוספה');
+    }
+    const { matched } = await api('POST', '/transactions', expense);
+    toast(matched ? 'החיוב כבר הגיע מחברת האשראי, וההוצאה חוברה אליו' : 'ההוצאה נוספה');
   });
+}
+function askDoubt() {
+  const { manual, imports } = S.doubts[0], t = find('transactions', manual);
+  dialog(html`<h2>האם זו אותה הוצאה?</h2><p>הוספתם: <b>${t.description}</b>, <span class="num">${amountText(t)}</span>, ${dayName(t.date)}</p>
+    <fieldset><legend>החיוב שהגיע מחברת האשראי</legend>${imports.map((id) => find('transactions', id)).map((x) => html`<label class="check"><input type="radio" name="importId" value="${x.id}" required><span>${x.description}, <span class="num">${amountText(x)}</span>, ${dayName(x.date)}</span></label>`)}
+      <label class="check"><input type="radio" name="importId" value="none"><span>אף אחד מהם</span></label></fieldset>
+    ${actions('שמירה')}`,
+  async ({ importId }) => { await api('POST', `/transactions/${manual}/match`, { importId: importId === 'none' ? null : Number(importId) }); toast('נשמר'); });
 }
 function addRecurring() {
   dialog(html`<h2>הוצאה קבועה</h2>${expenseFields}
@@ -386,7 +407,9 @@ const ACT = {
   sort: (id) => { list.sort = id; render(); },
   more: () => { list.limit += 200; render(); },
   edit: (id) => (VIEWER ? viewTx : editTx)(find('transactions', id)),
-  add: addTx,
+  add: () => { if (S.mustPair) throw new Error('כדי להוסיף מהטלפון צריך לסרוק שוב את הקוד מהמחשב: הגדרות, "חיבור טלפון".'); addTx(); },
+  doubt: askDoubt,
+  'cancel-tx': async (id, el) => { el.closest('dialog').close(); await cancelExpense(find('transactions', id).pending); toast('ההוצאה בוטלה'); await reload(); },
   'add-recurring': addRecurring,
   connect,
   export: exportCsv,
@@ -570,8 +593,8 @@ async function pairFromLink() {
   const clean = () => history.replaceState(null, '', '/');
   clean();
   // באייפון לאייקון במסך הבית יש אחסון נפרד מ-Safari, ולכן הוא נוצר עם המפתח בכתובת שלו.
-  // המפתח נקלט ממנה רק בפתיחה הראשונה, כדי לא לבטל ניתוק או קוד חדש שהודבק
-  if (navigator.standalone) { if (!(await known())) await pair(key); return false; }
+  // המפתח לא נקלט ממנה בכל פתיחה, כדי לא לבטל ניתוק או קוד חדש שהודבק
+  if (navigator.standalone) { if (await needs(key)) await pair(key); return false; }
   await pair(key);
   if (navigator.standalone === undefined) return false;
   const withKey = () => history.replaceState(null, '', `/#k=${key}`);

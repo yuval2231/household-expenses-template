@@ -4,14 +4,11 @@ import { Router } from 'express';
 import qrcode from 'qrcode-generator';
 import { COMPANIES } from './companies.js';
 import { encrypt } from './crypto.js';
-import { categorizer, recategorize, transact } from './db.js';
-import { normalizeMerchant } from './categorize.js';
+import { recategorize, transact } from './db.js';
+import { BadRequest, addExpense, amount, category as categoryOf, fail, matchCards, owner as ownerOf, resolveDoubt, text } from './expenses.js';
 import { isDate, localDate } from './dates.js';
 import { viewerUrl } from './publisher.js';
 import { readState } from './state.js';
-
-class BadRequest extends Error {}
-const fail = (message) => { throw new BadRequest(message); };
 
 const PEOPLE_COLORS = ['#1C9C8F', '#E8945A', '#6E8CE0', '#E26F90', '#A47AD4', '#DDB02F'];
 
@@ -21,22 +18,8 @@ export function createApi(db, config, sync, publisher) {
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const run = (sql, ...a) => db.prepare(sql).run(...a);
 
-  const text = (v, label, max = 80) => {
-    const s = typeof v === 'string' ? v.trim() : '';
-    if (!s) fail(`חסר: ${label}`);
-    if (s.length > max) fail(`${label}: ארוך מדי`);
-    return s;
-  };
   const color = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v : fail('צבע לא תקין'));
-  const amount = (v) => (typeof v === 'number' && Number.isFinite(v) && v !== 0 && Math.abs(v) < 1e8 ? Math.round(v * 100) / 100 : fail('הסכום לא תקין'));
-  const owner = (v) => {
-    if (v === 'shared') return v;
-    return get('SELECT 1 FROM people WHERE id = ?', Number(v) || 0) ? String(Number(v)) : fail('לא נבחר אדם קיים');
-  };
-  const category = (v) => {
-    if (v === null || v === undefined || v === '') return null;
-    return get('SELECT id FROM categories WHERE id = ?', Number(v) || 0)?.id ?? fail('הקטגוריה לא קיימת');
-  };
+  const owner = (v) => ownerOf(db, v), category = (v) => categoryOf(db, v);
   const row = (table, id) => get(`SELECT * FROM ${table} WHERE id = ?`, Number(id) || 0) ?? fail('הפריט לא נמצא');
   const uniqueName = (name, id = 0) => {
     if (get('SELECT 1 FROM categories WHERE name = ? AND id <> ?', name, id)) fail('כבר יש קטגוריה בשם הזה');
@@ -133,13 +116,8 @@ export function createApi(db, config, sync, publisher) {
 
   // עסקאות
   on('post', '/transactions', (b) => {
-    const description = text(b.description, 'תיאור');
-    if (!isDate(b.date)) fail('התאריך לא תקין');
-    const merchant = normalizeMerchant(description), value = amount(b.amount), chosen = category(b.categoryId);
-    const { categoryId, by } = chosen ? { categoryId: chosen, by: 'manual' } : categorizer(db)({ merchant, description, amount: value });
-    run(`INSERT INTO transactions (uid, source, date, description, merchant, amount, category_id, category_by, owner)
-      VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, ?)`,
-    `man:${crypto.randomUUID()}`, b.date, description, merchant, value, categoryId, by, owner(b.owner));
+    addExpense(db, b);
+    return { ok: true, matched: matchCards(db) };
   });
   on('patch', '/transactions/:id', (b, p) => {
     const t = row('transactions', p.id);
@@ -161,6 +139,9 @@ export function createApi(db, config, sync, publisher) {
     if (t.source !== 'manual') fail('אפשר למחוק רק עסקה שנוספה ידנית. עסקה אחרת אפשר לא לכלול בסכומים.');
     run('DELETE FROM transactions WHERE id = ?', t.id);
   });
+
+  // importId ריק: אף אחד מהחיובים הוא לא ההוצאה הזאת
+  on('post', '/transactions/:id/match', (b, p) => resolveDoubt(db, row('transactions', p.id).id, b.importId === null ? null : Number(b.importId) || fail('צריך לבחור')));
 
   // scope: one = רק העסקה, merchant = כל בית העסק, amount = בית העסק בסכום דומה
   on('post', '/transactions/:id/categorize', (b, p) => {
