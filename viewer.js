@@ -17,7 +17,8 @@ export function createViewer({ dir, secret, https = true }) {
   // רשימה סגורה שנקראת פעם אחת. נתיב מהבקשה אף פעם לא מגיע לדיסק
   const files = new Map(readdirSync(publicDir).filter((f) => TYPES[extname(f)]).map((f) => [`/${f}`, { type: TYPES[extname(f)], body: readFileSync(join(publicDir, f)) }]));
   const index = files.get('/index.html');
-  index.body = Buffer.from(index.body.toString().replace('<html ', '<html data-mode="viewer" '));
+  // המניפסט נוסף בדף, ורק אם זה לא אייפון. ר' pairFromLink
+  index.body = Buffer.from(index.body.toString().replace('<html ', '<html data-mode="viewer" ').replace(/ *<link rel="manifest".*\n/, ''));
   files.set('/', index);
   const store = join(dir, 'snapshot.bin');
   const load = () => { try { return readFileSync(store); } catch { return null; } };

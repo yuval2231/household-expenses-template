@@ -1,6 +1,6 @@
 import { addMonths, api, counted, dayName, daysIn, groupSum, html, money, moneyExact, monthName, percent, rangeOf, sum } from './lib.js';
 import { bars, donut, monthColumns } from './charts.js';
-import { forget, keyIn, pair, snapshot } from './viewer.js';
+import { forget, keyIn, known, pair, snapshot } from './viewer.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const root = $('#app');
@@ -560,16 +560,29 @@ const openLocally = () => gate(html`${MARK}<h1>הוצאות הבית</h1><p>כד
 const pairing = (message) => gate(html`${MARK}<h1>חיבור הטלפון</h1><p>${message || 'במחשב פותחים הגדרות, "חיבור טלפון", וסורקים את הקוד עם המצלמה.'}</p>
     <label class="field">או מדביקים כאן קוד חיבור<input name="key" type="password" required dir="ltr" autocomplete="off"></label><button class="btn primary">חיבור</button>`,
   async (data) => { await pair(keyIn(data.get('key')) || (() => { throw new Error('הקוד לא תקין'); })()); });
+// עם מניפסט האייקון באייפון נפתח בלי המפתח. באנדרואיד האחסון משותף, והמניפסט נחוץ להתקנה
+if (VIEWER && navigator.standalone === undefined) document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href: '/site.webmanifest' }));
+
 /** הגיעו מקוד QR: שומרים את המפתח ומוחקים אותו מהכתובת. */
 async function pairFromLink() {
   const key = VIEWER && location.hash.startsWith('#k=') && keyIn(location.hash);
   if (!key) return false;
-  history.replaceState(null, '', '/');
+  const clean = () => history.replaceState(null, '', '/');
+  clean();
+  // באייפון לאייקון במסך הבית יש אחסון נפרד מ-Safari, ולכן הוא נוצר עם המפתח בכתובת שלו.
+  // המפתח נקלט ממנה רק בפתיחה הראשונה, כדי לא לבטל ניתוק או קוד חדש שהודבק
+  if (navigator.standalone) { if (!(await known())) await pair(key); return false; }
   await pair(key);
-  const phone = matchMedia('(pointer: coarse)').matches && !matchMedia('(display-mode: standalone)').matches;
-  if (!phone) return false;
-  gate(html`${MARK}<h1>הטלפון חובר</h1><p>רוצים אייקון במסך הבית? מעתיקים את הקוד, מוסיפים את האתר למסך הבית, פותחים משם ומדביקים.</p>
-    <button type="button" class="btn" data-act="copy" data-id="${key}">העתקת הקוד</button><button class="btn primary">המשך להוצאות</button>`, () => {});
+  if (navigator.standalone === undefined) return false;
+  const withKey = () => history.replaceState(null, '', `/#k=${key}`);
+  const hide = () => (document.hidden ? clean() : withKey());
+  withKey();
+  document.addEventListener('visibilitychange', hide);
+  gate(html`${MARK}<h1>הטלפון חובר</h1><p><b>רוצים אייקון במסך הבית?</b> מוסיפים אותו עכשיו, מהמסך הזה: בתפריט של Safari לוחצים "שיתוף", ואז "הוספה למסך הבית". האייקון ייפתח ישר להוצאות.</p>
+    <p class="muted">אייקון שנוסף קודם צריך למחוק.</p><button class="btn primary">המשך בלי אייקון</button>`, () => {
+    document.removeEventListener('visibilitychange', hide);
+    clean();
+  });
   return true;
 }
 

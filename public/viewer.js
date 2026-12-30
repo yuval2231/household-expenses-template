@@ -27,7 +27,9 @@ export async function pair(key) {
   const data = await crypto.subtle.deriveKey(hkdf('data'), base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   await store('readwrite', (s) => s.put({ read, data }, 'main'));
 }
-export const forget = () => store('readwrite', (s) => s.delete('main'));
+// נשאר סימן שהטלפון נותק, כדי שאייקון במסך הבית לא יחבר אותו מחדש
+export const forget = () => store('readwrite', (s) => s.put(null, 'main'));
+export const known = async () => (await store('readonly', (s) => s.get('main'))) !== undefined;
 
 export async function snapshot() {
   const denied = (message) => Object.assign(new Error(message), { status: 401 });
