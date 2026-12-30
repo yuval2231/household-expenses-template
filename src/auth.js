@@ -7,6 +7,8 @@ const MAX_FAILS = 8;
 // תקרה לכל הכתובות יחד, נגד מי שמנחש מהרבה כתובות. מי שכבר מחובר לא מושפע
 const MAX_TOTAL = 60;
 
+export const openCode = (key, at) => sign(`open:${at}`, key);
+
 export function createAuth(db, config) {
   // רק טביעת האצבע של ההתחברות נשמרת. החלפת הסיסמה או המפתח מנתקת את כל המכשירים
   const secret = `session:${config.password}:${config.encryptionKey}`;
@@ -25,8 +27,25 @@ export function createAuth(db, config) {
   const cookie = (value, maxAge) =>
     `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${config.secureCookie ? '; Secure' : ''}`;
 
+  const start = (res) => {
+    const now = Date.now(), token = randomBytes(32).toString('base64url');
+    db.prepare('DELETE FROM sessions WHERE expires <= ?').run(now);
+    db.prepare('INSERT INTO sessions (id, expires) VALUES (?, ?)').run(sign(token, secret), now + DAYS * 86_400_000);
+    res.setHeader('Set-Cookie', cookie(token, DAYS * 86_400));
+  };
+  const used = new Set();
+
   return {
     valid,
+    /** במחשב האישי אין סיסמה. האייקון יוצר קוד חד-פעמי לדקה, בעזרת המפתח שב-Keychain. */
+    open(req, res) {
+      const [at, mac] = String(req.params.code).split('.');
+      const fresh = Math.abs(Date.now() - Number(at)) < 60_000;
+      if (!mac || !fresh || used.has(at) || !safeEqual(mac, openCode(config.encryptionKey, at))) return res.status(403).send('הקישור כבר לא תקף. פותחים שוב מהאייקון.');
+      used.add(at);
+      start(res);
+      res.redirect('/');
+    },
     require: (req, res, next) => (valid(req) ? next() : res.status(401).json({ error: 'צריך להתחבר' })),
     login(req, res) {
       const now = Date.now();
@@ -42,10 +61,7 @@ export function createAuth(db, config) {
         return res.status(401).json({ error: 'הסיסמה לא נכונה' });
       }
       fails.delete(req.ip);
-      const token = randomBytes(32).toString('base64url');
-      db.prepare('DELETE FROM sessions WHERE expires <= ?').run(now);
-      db.prepare('INSERT INTO sessions (id, expires) VALUES (?, ?)').run(sign(token, secret), now + DAYS * 86_400_000);
-      res.setHeader('Set-Cookie', cookie(token, DAYS * 86_400));
+      start(res);
       res.json({ ok: true });
     },
     logout(req, res) {

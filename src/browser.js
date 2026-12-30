@@ -9,6 +9,9 @@ const PATHS = [
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Google\\Chrome\\Application\\chrome.exe'),
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
 const WRAPPER = process.env.BROWSER_WRAPPER;
 const UID = Number(process.env.BROWSER_UID) || 0;
@@ -17,13 +20,17 @@ const UID = Number(process.env.BROWSER_UID) || 0;
 export const canIsolate = () => Boolean(WRAPPER && UID && process.getuid?.() === 0
   && spawnSync(WRAPPER, ['--check'], { timeout: 5000 }).status === 0);
 
+export const browserPath = () => PATHS.find((p) => p && existsSync(p));
+
 let isolated;
 
 /** פותח דפדפן בלי הסודות של השרת ועם פרופיל זמני שנמחק בסיום. מחזיר null אם אין דפדפן. */
 export async function openBrowser() {
-  const chromium = PATHS.find((p) => p && existsSync(p));
+  const chromium = browserPath();
   if (!chromium) return null;
   isolated ??= canIsolate();
+  // בשרת בענן לא מתפשרים: בלי בידוד לא מייבאים
+  if (WRAPPER && !isolated) throw Object.assign(new Error('אי אפשר לבודד את הדפדפן'), { code: 'NOT_ISOLATED' });
   const { default: puppeteer } = await import('puppeteer-core');
   const profile = mkdtempSync(join(tmpdir(), 'browser-'));
   if (isolated) chownSync(profile, UID, UID);

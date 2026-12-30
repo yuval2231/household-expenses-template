@@ -1,8 +1,12 @@
 import { addMonths, api, counted, dayName, daysIn, groupSum, html, money, moneyExact, monthName, percent, rangeOf, sum } from './lib.js';
 import { bars, donut, monthColumns } from './charts.js';
+import { forget, keyIn, pair, snapshot } from './viewer.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const root = $('#app');
+// cloud: האתר המלא בשרת. local: האתר המלא במחשב. viewer: צפייה בלבד מהטלפון
+const MODE = document.documentElement.dataset.mode;
+const VIEWER = MODE === 'viewer', LOCAL = MODE === 'local';
 const PAGES = { overview: 'סקירה', analytics: 'ניתוח', transactions: 'עסקאות', settings: 'הגדרות' };
 // איורים קטנים לקישוט בלבד. השם הכתוב הוא מה שקורא מסך מקריא
 const icon = (d) => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -85,7 +89,9 @@ const txRow = (t, brief = false) => html`<button class="tx ${brief ? 'brief' : '
   ${!brief && html`<span class="cat"><span class="dot" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}</span><span class="who">${solo() ? '' : ownerName(t.owner)}</span>`}
   <span class="num">${amountText(t)}</span></button>`;
 
-const emptyData = () => html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>חברו כרטיס אשראי בהגדרות, או הוסיפו הוצאה ידנית.</p>
+const addButton = () => !VIEWER && html`<button class="btn primary" data-act="add">הוספת הוצאה</button>`;
+const stale = () => VIEWER && Date.now() - Date.parse(S.publishedAt) > 3 * 86_400_000 && html`<div class="notice warn"><span>הנתונים מ-${stamp(S.publishedAt)}. הם יתעדכנו כשהמחשב יידלק.</span></div>`;
+const emptyData = () => VIEWER ? html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>הן יופיעו אחרי הייבוא הראשון במחשב.</p></div>` : html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>חברו כרטיס אשראי בהגדרות, או הוסיפו הוצאה ידנית.</p>
   <div class="row"><a class="btn primary" href="#settings">חיבור כרטיס</a><button class="btn" data-act="add">הוספת הוצאה</button></div></div>`;
 
 /* ---------- סקירה ---------- */
@@ -110,8 +116,9 @@ function overview() {
       <h1 aria-live="polite">${monthName(ym)}</h1>
       <button class="btn icon" data-act="month" data-id="${addMonths(ym, 1)}" aria-label="לחודש הבא" ${current ? 'disabled' : ''}><span aria-hidden="true">‹</span></button>
       ${!current && html`<button class="link" data-act="month" data-id="${latest}">לחודש הנוכחי</button>`}</div>
-    <p class="muted">${current ? `1 עד ${day} בחודש` : 'חודש מלא'}${importing ? ' · מייבא עכשיו עסקאות…' : updated ? ` · עודכן ${stamp(updated)}` : ''}</p></div><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
-    ${broken > 0 && html`<div class="notice warn"><span>${broken === 1 ? 'חיבור אחד לא התעדכן.' : `${broken} חיבורים לא התעדכנו.`} הסכומים עשויים להיות חלקיים.</span><a class="btn" href="#settings">לבדיקה</a></div>`}
+    <p class="muted">${current ? `1 עד ${day} בחודש` : 'חודש מלא'}${importing ? ' · מייבא עכשיו עסקאות…' : updated ? ` · עודכן ${stamp(updated)}` : ''}</p></div>${addButton()}</div>
+    ${stale()}
+    ${broken > 0 && html`<div class="notice warn"><span>${broken === 1 ? 'חיבור אחד לא התעדכן.' : `${broken} חיבורים לא התעדכנו.`} הסכומים עשויים להיות חלקיים.${VIEWER ? ' אפשר לתקן במחשב.' : ''}</span>${!VIEWER && html`<a class="btn" href="#settings">לבדיקה</a>`}</div>`}
     ${!S.transactions.length ? emptyData() : html`
     ${!now.length && html`<div class="notice"><span>אין הוצאות ב${monthName(ym)}.</span>${lastActive && html`<button class="btn" data-act="month" data-id="${lastActive}">ל${monthName(lastActive)}</button>`}</div>`}
     <section class="totals" aria-label="סיכום החודש">
@@ -120,7 +127,7 @@ function overview() {
       ${!solo() && owners().map((o) => html`<div><span><span class="dot" style="background:${o.color}"></span>${o.name}</span><b class="num">${money(mine.get(o.id) || 0)}</b><span class="muted">${percent(mine.get(o.id) || 0, total)}</span></div>`)}
       <div><span>ממוצע ליום</span><b class="num">${money(total / day)}</b><span class="muted">${current ? 'עד כה החודש' : `לאורך ${day} ימים`}</span></div>
     </section>
-    ${unsorted > 0 && html`<div class="notice"><span>${unsorted === 1 ? 'עסקה אחת מחכה' : `${unsorted} עסקאות מחכות`} לקטגוריה. סיווג אחד מלמד את כל החיובים הבאים מאותו בית עסק.</span><button class="btn" data-act="unsorted">לסיווג</button></div>`}
+    ${unsorted > 0 && !VIEWER && html`<div class="notice"><span>${unsorted === 1 ? 'עסקה אחת מחכה' : `${unsorted} עסקאות מחכות`} לקטגוריה. סיווג אחד מלמד את כל החיובים הבאים מאותו בית עסק.</span><button class="btn" data-act="unsorted">לסיווג</button></div>`}
     <div class="two">
       <section class="panel"><div class="panel-head"><h2>לאן הלך הכסף</h2><a href="#analytics" class="link">לניתוח המלא</a></div>
         ${top.length ? bars(top, 'month-category') : html`<p class="muted">אין הוצאות בחודש הזה.</p>`}</section>
@@ -187,7 +194,7 @@ function txList() {
     ${!found.length && html`<p class="empty">${allCats().every((c) => filter.hidden.includes(c)) ? 'לא נבחרו קטגוריות. סמנו אחת או יותר בסינון.' : list.search.trim() ? `לא נמצאו עסקאות עבור "${list.search.trim()}" בסינון הנוכחי.` : 'אין עסקאות בסינון הנוכחי.'}</p><p class="center"><button class="btn" data-act="search-all">${list.search.trim() ? 'חיפוש בכל התקופה' : 'הצגת כל העסקאות'}</button></p>`}
     ${found.length > list.limit && html`<div class="empty"><button class="btn" data-act="more">הצגת עוד</button></div>`}`;
 }
-const transactions = () => html`<div class="head"><h1>עסקאות</h1><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
+const transactions = () => html`<div class="head"><h1>עסקאות</h1>${addButton()}</div>
   ${!S.transactions.length ? emptyData() : html`${filterBar()}
   <div class="row"><input type="search" id="search" placeholder="חיפוש לפי בית עסק, קטגוריה או סכום" aria-label="חיפוש" value="${list.search}" style="flex:1;min-width:200px;width:auto">
     <div class="seg" role="group" aria-label="מיון"><button data-act="sort" data-id="date" aria-pressed="${list.sort === 'date'}">לפי תאריך</button><button data-act="sort" data-id="amount" aria-pressed="${list.sort === 'amount'}">לפי סכום</button></div></div>
@@ -199,7 +206,18 @@ const catSelect = (value, extra = true) => html`<select name="categoryId" data-c
 const stamp = (iso) => new Date(iso).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 const STATUS = { new: 'עוד לא יובא', queued: 'ממתין לייבוא', syncing: 'מייבא עכשיו…' };
 
+const phonePanel = () => {
+  const v = S.viewer;
+  return html`<section class="panel"><div class="panel-head"><h2>צפייה מהטלפון</h2>${v.connected ? html`<button class="btn primary" data-act="phone-link">חיבור טלפון</button>` : html`<button class="btn primary" data-act="phone-setup">הגדרה</button>`}</div>
+    ${v.connected ? html`<p class="${v.error ? 'error' : 'muted'}">${v.error || `${v.url.replace('https://', '')}${v.at ? ` · הועלה ${stamp(v.at)}` : ''}`}</p>
+      <div class="row"><button class="btn" data-act="phone-publish">העלאה עכשיו</button><button class="link danger" data-act="phone-rotate">ניתוק כל הטלפונים</button><button class="link danger" data-act="phone-off">הפסקת הצפייה</button></div>`
+    : html`<p class="muted">לטלפון עולה עותק מוצפן של ההוצאות, לצפייה בלבד. פרטי הכניסה לחברות נשארים במחשב.</p>`}</section>`;
+};
+const viewerSettings = () => html`<h1>הגדרות</h1><section class="panel"><div class="panel-head"><h2>הטלפון הזה</h2></div>
+  <p class="muted">צפייה בלבד. קטגוריות, חיבורים והוצאות ידניות משנים במחשב.<br>הנתונים מ-${stamp(S.publishedAt)}.</p><p><button class="btn danger" data-act="phone-forget">ניתוק הטלפון הזה</button></p></section>`;
+
 function settings() {
+  if (VIEWER) return viewerSettings();
   return html`<h1>הגדרות</h1>
   <section class="panel"><div class="panel-head"><h2>חיבורים</h2><button class="btn primary" data-act="connect">חיבור חברה</button></div>
     ${S.connections.length ? html`<ul class="items">${S.connections.map((c) => html`<li><span class="grow"><b>${S.companies[c.company].name}</b>${!solo() ? ` · ${ownerName(c.owner)}` : ''}<br>
@@ -208,6 +226,7 @@ function settings() {
       <button class="link" data-act="credentials" data-id="${c.id}">עדכון פרטים</button><button class="link danger" data-act="disconnect" data-id="${c.id}">ניתוק</button></li>`)}</ul>
       <p class="muted">${S.autoSyncHours ? `ייבוא אוטומטי כל ${S.autoSyncHours} שעות.` : 'הייבוא האוטומטי כבוי.'} עסקה נכנסת לכאן אחרי שחברת האשראי מאשרת אותה.</p>`
     : html`<p class="muted">מקס, כאל, ישראכרט ואמריקן אקספרס, וגם בנקים. כל הכרטיסים שבאותו חשבון מגיעים בחיבור אחד.</p>`}</section>
+  ${LOCAL && S.viewer && phonePanel()}
   ${S.cards.length > 0 && html`<section class="panel"><div class="panel-head"><h2>כרטיסים וחשבונות</h2><span class="muted">שם לתצוגה${solo() ? '' : ', ולמי הכרטיס שייך'}</span></div>
     <ul class="items">${S.cards.map((c) => html`<li class="card-row"><span class="muted">${S.companies[c.company].name} ${c.number.slice(-4)}</span>
       <input data-change="card-label" data-id="${c.id}" value="${c.label || ''}" placeholder="שם לכרטיס" aria-label="שם לכרטיס ${c.number.slice(-4)}" maxlength="40">
@@ -225,8 +244,8 @@ function settings() {
   <section class="panel"><div class="panel-head"><h2>אנשים</h2></div>
     <ul class="items">${S.people.map((p) => html`<li><input type="color" value="${p.color}" data-change="person-color" data-id="${p.id}" aria-label="צבע של ${p.name}"><input value="${p.name}" data-change="person-name" data-id="${p.id}" aria-label="שם" maxlength="30">${!solo() && html`<button class="link danger" data-act="delete-person" data-id="${p.id}">הסרה</button>`}</li>`)}</ul>
     <form data-form="person" class="row"><input name="name" placeholder="שם נוסף" aria-label="שם נוסף" required maxlength="30" style="flex:1;width:auto"><button class="btn">הוספה</button></form></section>
-  <section class="panel"><div class="panel-head"><h2>גיבוי ויציאה</h2></div>
-    <div class="row">${!S.demo && html`<a class="btn" href="/api/backup" download>הורדת גיבוי</a><button class="btn" data-act="logout">יציאה</button><button class="link danger" data-act="logout-all">יציאה מכל המכשירים</button>`}<span class="muted">הגיבוי כולל את כל ההוצאות. פרטי ההתחברות שבו מוצפנים.</span></div></section>`;
+  <section class="panel"><div class="panel-head"><h2>${LOCAL ? 'גיבוי' : 'גיבוי ויציאה'}</h2></div>
+    <div class="row">${!S.demo && html`<a class="btn" href="/api/backup" download>הורדת גיבוי</a>${!LOCAL && html`<button class="btn" data-act="logout">יציאה</button><button class="link danger" data-act="logout-all">יציאה מכל המכשירים</button>`}`}<span class="muted">הגיבוי כולל את כל ההוצאות. פרטי ההתחברות שבו מוצפנים.</span></div></section>`;
 }
 
 /* ---------- חלונות ---------- */
@@ -271,6 +290,12 @@ async function categoryId(data) {
 }
 const newCat = html`<label class="field" data-new-category hidden>שם הקטגוריה החדשה<input name="newCategory" maxlength="40"></label>`;
 
+function viewTx(t) {
+  dialog(html`<h2>${t.description}</h2><p><b class="num">${amountText(t)}</b> · ${dayName(t.date)}</p>
+    <p><span class="dot" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}${solo() ? '' : ` · ${ownerName(t.owner)}`}</p>
+    <p class="muted">${source(t)}${t.excluded ? ' · לא נכלל בסכומים' : ''}${t.memo ? html`<br>${t.memo}` : ''}${t.note ? html`<br>${t.note}` : ''}</p>
+    <div class="row"><button type="button" class="btn" data-close autofocus>סגירה</button></div>`);
+}
 function editTx(t) {
   const foreign = t.source === 'import' && t.original_currency && t.original_currency !== 'ILS';
   const similar = S.transactions.filter((x) => x.merchant === t.merchant).length;
@@ -323,7 +348,7 @@ function addRecurring() {
 }
 const secret = (name, complete, extra = '') => html`<span class="secret"><input name="${name}" type="password" autocomplete="${complete}" required dir="ltr" ${extra}><button type="button" class="link" data-act="reveal" aria-label="הצגה של הסיסמה">הצגה</button></span>`;
 const credentialFields = (company) => S.companies[company].fields.map((f) => html`<label class="field">${f.label}${f.secret ? secret(f.name, 'off') : html`<input name="${f.name}" required dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" ${['id', 'card6Digits'].includes(f.name) ? html`inputmode="numeric"` : ''}>`}</label>`);
-const safety = html`<p class="muted">הפרטים נשמרים מוצפנים בשרת שלכם, ומשמשים רק לכניסה לאתר של החברה כדי לקרוא עסקאות.</p>`;
+const safety = html`<p class="muted">הפרטים נשמרים מוצפנים ${LOCAL ? 'במחשב הזה בלבד' : 'בשרת שלכם'}, ומשמשים רק לכניסה לאתר של החברה כדי לקרוא עסקאות.</p>`;
 
 function connect() {
   const groups = [['card', 'חברות אשראי'], ['bank', 'בנקים']];
@@ -360,7 +385,7 @@ const ACT = {
   'cats-only': (id) => setFilter({ hidden: allCats().filter((c) => c !== Number(id)) }),
   sort: (id) => { list.sort = id; render(); },
   more: () => { list.limit += 200; render(); },
-  edit: (id) => editTx(find('transactions', id)),
+  edit: (id) => (VIEWER ? viewTx : editTx)(find('transactions', id)),
   add: addTx,
   'add-recurring': addRecurring,
   connect,
@@ -382,6 +407,26 @@ const ACT = {
   'delete-rule': (id) => mutate('DELETE', `/rules/${id}`, null, 'הכלל נמחק'),
   'delete-tx': (id, el) => { el.closest('dialog').close(); confirmBox('למחוק את ההוצאה?', 'אי אפשר לבטל את המחיקה.', 'מחיקה', () => api('DELETE', `/transactions/${id}`)); },
   'logout-all': () => confirmBox('לצאת מכל המכשירים?', 'בכל טלפון ומחשב יהיה צריך להזין שוב את הסיסמה, גם כאן.', 'יציאה מהכול', () => api('POST', '/logout-all')),
+  'phone-setup': async () => {
+    const { secret: code } = await api('POST', '/viewer/secret', {});
+    dialog(html`<h2>צפייה מהטלפון</h2>
+      <p>1. מעתיקים את קוד ההעלאה, ומדביקים אותו ב-Railway במשתנה <b dir="ltr">UPLOAD_SECRET</b>.</p>
+      <div class="row"><button type="button" class="btn" data-act="copy" data-id="${code}">העתקת קוד ההעלאה</button></div>
+      <label class="field">2. הכתובת של שרת הצפייה<input name="url" required dir="ltr" placeholder="https://…up.railway.app" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      ${actions('בדיקה וחיבור')}`, async ({ url }) => { await api('POST', '/viewer/connect', { url }); toast('מחובר. עכשיו אפשר לחבר טלפון.'); });
+  },
+  'phone-link': async () => {
+    const { size, path } = await api('POST', '/viewer/link', {});
+    dialog(html`<h2>חיבור טלפון</h2><p>סורקים עם המצלמה של הטלפון.</p>
+      <svg class="qr" viewBox="-3 -3 ${size + 6} ${size + 6}" role="img" aria-label="קוד QR לחיבור הטלפון" shape-rendering="crispEdges"><path d="M-3-3h${size + 6}v${size + 6}h-${size + 6}z" fill="#fff"/><path d="${path}" fill="#000"/></svg>
+      <p class="muted">מי שסורק את הקוד יכול לראות את כל ההוצאות. לא מצלמים אותו ולא שולחים אותו הלאה.</p>
+      <div class="row"><button type="button" class="btn" data-close autofocus>סגירה</button></div>`);
+  },
+  'phone-publish': () => mutate('POST', '/viewer/publish', {}, 'הועלה'),
+  'phone-rotate': () => confirmBox('לנתק את כל הטלפונים?', 'כל טלפון יצטרך לסרוק קוד חדש. מתאים אם טלפון אבד.', 'ניתוק', () => api('POST', '/viewer/rotate', {})),
+  'phone-off': () => confirmBox('להפסיק את הצפייה מהטלפון?', 'העותק המוצפן יימחק מהשרת. ההוצאות במחשב לא ישתנו.', 'הפסקה', () => api('DELETE', '/viewer')),
+  'phone-forget': () => confirmBox('לנתק את הטלפון הזה?', 'כדי לחזור צריך לסרוק שוב קוד מהמחשב.', 'ניתוק', forget),
+  copy: async (code) => { await navigator.clipboard.writeText(code); toast('הועתק'); },
   logout: async () => { await api('POST', '/logout'); location.reload(); },
 };
 const toggle = (arr, v, on) => (on ? [...new Set([...arr, v])] : arr.filter((x) => x !== v));
@@ -426,6 +471,7 @@ document.addEventListener('submit', (e) => {
   guard(() => mutate('POST', kind === 'person' ? '/people' : '/categories', data, 'נוסף'));
 });
 window.addEventListener('hashchange', () => {
+  if (VIEWER && location.hash.startsWith('#k=')) return location.reload(); // סריקה חוזרת כשהאתר כבר פתוח
   if (!S) return; // מסך הכניסה עדיין פתוח
   if (beforeDrill && page() !== 'transactions') {
     const back = beforeDrill;
@@ -510,12 +556,29 @@ const setup = () => gate(html`<h1>מי בבית?</h1><p>לכל אדם יוצגו
     <button class="btn primary">התחלה</button><p class="muted">אפשר לשנות ולהוסיף אנשים בהגדרות.</p>`,
   (data) => api('POST', '/setup', { people: data.getAll('name').map((s) => s.trim()).filter(Boolean) }));
 
+const openLocally = () => gate(html`${MARK}<h1>הוצאות הבית</h1><p>כדי להיכנס, פותחים את "הוצאות הבית" מהאייקון במחשב.</p>`, () => {});
+const pairing = (message) => gate(html`${MARK}<h1>חיבור הטלפון</h1><p>${message || 'במחשב פותחים הגדרות, "חיבור טלפון", וסורקים את הקוד עם המצלמה.'}</p>
+    <label class="field">או מדביקים כאן קוד חיבור<input name="key" type="password" required dir="ltr" autocomplete="off"></label><button class="btn primary">חיבור</button>`,
+  async (data) => { await pair(keyIn(data.get('key')) || (() => { throw new Error('הקוד לא תקין'); })()); });
+/** הגיעו מקוד QR: שומרים את המפתח ומוחקים אותו מהכתובת. */
+async function pairFromLink() {
+  const key = VIEWER && location.hash.startsWith('#k=') && keyIn(location.hash);
+  if (!key) return false;
+  history.replaceState(null, '', '/');
+  await pair(key);
+  const phone = matchMedia('(pointer: coarse)').matches && !matchMedia('(display-mode: standalone)').matches;
+  if (!phone) return false;
+  gate(html`${MARK}<h1>הטלפון חובר</h1><p>רוצים אייקון במסך הבית? מעתיקים את הקוד, מוסיפים את האתר למסך הבית, פותחים משם ומדביקים.</p>
+    <button type="button" class="btn" data-act="copy" data-id="${key}">העתקת הקוד</button><button class="btn primary">המשך להוצאות</button>`, () => {});
+  return true;
+}
+
 async function reload() {
   clearTimeout(poll);
   try {
-    S = await api('GET', '/state');
+    S = await (VIEWER ? snapshot() : api('GET', '/state'));
   } catch (e) {
-    if (e.status === 401) return login();
+    if (e.status === 401) return VIEWER ? pairing(e.message) : LOCAL ? openLocally() : login();
     throw e;
   }
   if (!S.people.length) return setup();
@@ -524,10 +587,13 @@ async function reload() {
   filter.cards = filter.cards.filter((id) => id === 0 || find('cards', id));
   filter.hidden = filter.hidden.filter((id) => id === 0 || find('categories', id));
   render();
-  if (S.connections.some((c) => ['queued', 'syncing'].includes(c.status))) poll = setTimeout(pollStatus, 5000);
+  if (!VIEWER && S.connections.some((c) => ['queued', 'syncing'].includes(c.status))) poll = setTimeout(pollStatus, 5000);
 }
 // לא מרעננים כשמישהו באמצע הקלדה
 const pollStatus = () => ($('dialog') || document.activeElement?.matches('input, select') ? (poll = setTimeout(pollStatus, 5000)) : reload().catch(() => { poll = setTimeout(pollStatus, 15000); }));
 
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-reload().catch((e) => { root.innerHTML = html`<div class="boot"><p>${e.message}</p><p><button class="btn" data-act="reload">ניסיון חוזר</button></p></div>`; });
+// חזרה לאפליקציה בטלפון אחרי זמן מה מביאה את העותק האחרון
+let loadedAt = Date.now();
+if (VIEWER) document.addEventListener('visibilitychange', () => { if (!document.hidden && S && Date.now() - loadedAt > 5 * 60_000 && !$('dialog')) { loadedAt = Date.now(); reload().catch(() => {}); } });
+pairFromLink().then((shown) => shown || reload()).catch((e) => { root.innerHTML = html`<div class="boot"><p>${e.message}</p><p><button class="btn" data-act="reload">ניסיון חוזר</button></p></div>`; });

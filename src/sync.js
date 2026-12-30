@@ -11,6 +11,9 @@ const ERRORS = {
   CHANGE_PASSWORD: 'החברה דורשת להחליף סיסמה. החליפו באתר שלה ואז עדכנו כאן.',
   ACCOUNT_BLOCKED: 'החשבון חסום. צריך לשחרר אותו מול החברה ואז לעדכן כאן.',
   TWO_FACTOR_RETRIEVER_MISSING: 'החברה דורשת קוד חד-פעמי, והייבוא האוטומטי לא תומך בזה.',
+  NO_BROWSER: 'לא נמצא דפדפן Chrome, Chromium או Edge.',
+  BROWSER_FAILED: 'הדפדפן לא נפתח. אפשר לנסות שוב.',
+  NOT_ISOLATED: 'הייבוא נעצר, כי אי אפשר לבודד את הדפדפן מהנתונים בשרת הזה.',
   TIMEOUT: 'האתר של החברה לא הגיב בזמן. נסו שוב מאוחר יותר.',
 };
 // אחרי שגיאות כאלה לא מנסים שוב אוטומטית, כדי לא לגרום לחסימת החשבון
@@ -69,8 +72,14 @@ export function saveAccounts(db, connection, accounts) {
 }
 
 export async function scrape(company, credentials, startDate) {
-  const opened = await openBrowser();
-  if (!opened) return { success: false, errorMessage: 'לא נמצא דפדפן Chrome או Chromium בשרת.' };
+  let opened;
+  try {
+    opened = await openBrowser();
+  } catch (e) {
+    console.error('[browser]', e.message); // לפני שהועברו פרטים, ולכן אין כאן מידע רגיש
+    return { success: false, errorType: e.code === 'NOT_ISOLATED' ? 'NOT_ISOLATED' : 'BROWSER_FAILED' };
+  }
+  if (!opened) return { success: false, errorType: 'NO_BROWSER' };
   try {
     const { createScraper } = (await import('israeli-bank-scrapers-core')).default;
     return await createScraper({
@@ -85,7 +94,7 @@ export async function scrape(company, credentials, startDate) {
   }
 }
 
-export function createSync(db, config, scraper = scrape) {
+export function createSync(db, config, scraper = scrape, onChange = () => {}) {
   let queue = Promise.resolve();
   const queued = new Set();
 
@@ -108,11 +117,12 @@ export function createSync(db, config, scraper = scrape) {
       } catch {
         return finish('error', 'מפתח ההצפנה השתנה. צריך להזין מחדש את פרטי ההתחברות.', true);
       }
-      const result = await scraper(c.company, credentials, start);
+      // הודעות השגיאה של הספרייה יכולות לכלול סיסמה ותעודת זהות. משתמשים רק בסוג השגיאה
+      const result = await scraper(c.company, credentials, start).catch(() => ({ success: false }));
       if (!result.success) {
         const message = ERRORS[result.errorType] || 'הייבוא לא הצליח. ייתכן שהאתר של החברה חסם את השרת או השתנה.';
-        console.error(`[sync] ${c.company} #${id}: ${result.errorType || 'ERROR'}`);
-        return finish('error', result.errorType ? message : result.errorMessage || message, BLOCKING.has(result.errorType));
+        console.error(`[sync] ${c.company} #${id}: ${ERRORS[result.errorType] ? result.errorType : 'ERROR'}`);
+        return finish('error', message, BLOCKING.has(result.errorType));
       }
       const added = saveAccounts(db, c, result.accounts || []);
       console.log(`[sync] ${c.company} #${id}: ${added} עסקאות חדשות`);
@@ -120,6 +130,8 @@ export function createSync(db, config, scraper = scrape) {
     } catch (e) {
       console.error(`[sync] ${c.company} #${id}:`, e.message);
       finish('error', 'הייבוא נכשל בגלל תקלה לא צפויה. הפרטים ביומן השרת.', false);
+    } finally {
+      onChange();
     }
   }
 
@@ -136,7 +148,9 @@ export function createSync(db, config, scraper = scrape) {
   function runDue(now = Date.now()) {
     if (!config.autoSyncHours) return;
     for (const c of db.prepare("SELECT * FROM connections WHERE blocked = 0 AND status <> 'syncing'").all()) {
-      if (!c.last_attempt || now - Date.parse(c.last_attempt) >= config.autoSyncHours * 3_600_000) enqueue(c.id);
+      // מחשב שרק נדלק עוד לא תמיד מחובר לרשת, ולכן אחרי תקלה מנסים שוב מוקדם יותר
+      const hours = c.status === 'error' ? Math.min(config.retryHours ?? config.autoSyncHours, config.autoSyncHours) : config.autoSyncHours;
+      if (!c.last_attempt || now - Date.parse(c.last_attempt) >= hours * 3_600_000) enqueue(c.id);
     }
   }
 

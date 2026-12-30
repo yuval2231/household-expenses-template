@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
   category_by TEXT NOT NULL DEFAULT 'auto', owner TEXT, note TEXT, excluded INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS tx_merchant ON transactions(merchant);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS rules (
   id INTEGER PRIMARY KEY, merchant TEXT NOT NULL, amount REAL,

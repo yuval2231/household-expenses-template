@@ -1,0 +1,8 @@
+# שרת הצפייה לטלפון: קובץ מוצפן בלבד. בלי דפדפן, בלי סקרייפר ובלי npm install
+FROM node:24-bookworm-slim
+ENV NODE_ENV=production VIEWER_UID=1000
+WORKDIR /app
+COPY package.json viewer.js ./
+COPY src/headers.js src/headers.js
+COPY public public
+CMD ["node", "viewer.js"]

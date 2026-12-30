@@ -1,18 +1,21 @@
 import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Router } from 'express';
+import qrcode from 'qrcode-generator';
 import { COMPANIES } from './companies.js';
 import { encrypt } from './crypto.js';
-import { categorizer, materializeRecurring, recategorize, transact } from './db.js';
+import { categorizer, recategorize, transact } from './db.js';
 import { normalizeMerchant } from './categorize.js';
 import { isDate, localDate } from './dates.js';
+import { viewerUrl } from './publisher.js';
+import { readState } from './state.js';
 
 class BadRequest extends Error {}
 const fail = (message) => { throw new BadRequest(message); };
 
 const PEOPLE_COLORS = ['#1C9C8F', '#E8945A', '#6E8CE0', '#E26F90', '#A47AD4', '#DDB02F'];
 
-export function createApi(db, config, sync) {
+export function createApi(db, config, sync, publisher) {
   const api = Router();
   const get = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
@@ -39,33 +42,16 @@ export function createApi(db, config, sync) {
     if (get('SELECT 1 FROM categories WHERE name = ? AND id <> ?', name, id)) fail('כבר יש קטגוריה בשם הזה');
     return name;
   };
-  const on = (method, path, fn) => api[method](path, (req, res) => {
-    const result = fn(req.body ?? {}, req.params, req);
+  const on = (method, path, fn) => api[method](path, async (req, res) => {
+    const result = await fn(req.body ?? {}, req.params, req);
+    if (method !== 'get') publisher?.schedule();
     res.json(result ?? { ok: true });
   });
 
   on('get', '/state', () => {
-    materializeRecurring(db);
     // באירוח חינמי השרת נרדם, ולכן גם כניסה לאתר מפעילה ייבוא שהגיע זמנו
     if (!config.demo) sync.runDue();
-    return {
-      demo: config.demo,
-      storageWarning: config.storageWarning,
-      autoSyncHours: config.autoSyncHours,
-      today: localDate(),
-      companies: COMPANIES,
-      people: all('SELECT * FROM people ORDER BY id'),
-      categories: all('SELECT * FROM categories ORDER BY id'),
-      cards: all('SELECT * FROM cards ORDER BY id'),
-      // פרטי ההתחברות לא יוצאים מהשרת
-      connections: all('SELECT id, company, owner, status, error, last_success FROM connections ORDER BY id'),
-      rules: all('SELECT * FROM rules ORDER BY id DESC'),
-      recurring: all('SELECT * FROM recurring ORDER BY id'),
-      transactions: all(`SELECT t.id, t.source, t.card_id, t.date, t.description, t.merchant, t.amount,
-        t.original_amount, t.original_currency, t.installment, t.installments, t.memo, t.hint, t.category_id, t.category_by,
-        t.note, t.excluded, t.owner AS own_owner, COALESCE(t.owner, c.owner, 'shared') AS owner
-        FROM transactions t LEFT JOIN cards c ON c.id = t.card_id ORDER BY t.date DESC, t.id DESC`),
-    };
+    return { ...readState(db, config), viewer: publisher?.status() };
   });
 
   // אנשים
@@ -207,6 +193,26 @@ export function createApi(db, config, sync) {
       text(b.description, 'תיאור'), amount(b.amount), b.day, category(b.categoryId), owner(b.owner), b.start);
   });
   on('delete', '/recurring/:id', (_b, p) => { run('DELETE FROM recurring WHERE id = ?', row('recurring', p.id).id); });
+
+  // צפייה מהטלפון. קיים רק במחשב האישי
+  if (publisher) {
+    const remote = (fn) => async (...args) => { try { return await fn(...args); } catch (e) { fail(e.message); } };
+    on('post', '/viewer/secret', () => ({ secret: publisher.secret() }));
+    on('post', '/viewer/connect', remote((b) => publisher.connect(viewerUrl(text(b.url, 'כתובת', 200)) ?? fail('הכתובת צריכה להתחיל ב-https'))));
+    on('post', '/viewer/link', () => {
+      const link = publisher.link() ?? fail('עוד לא חובר שרת צפייה');
+      const qr = qrcode(0, 'M');
+      qr.addData(link);
+      qr.make();
+      const n = qr.getModuleCount();
+      let path = '';
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`;
+      return { size: n, path };
+    });
+    on('post', '/viewer/publish', remote(() => publisher.publish(true)));
+    on('post', '/viewer/rotate', remote(() => publisher.rotate()));
+    on('delete', '/viewer', remote(() => publisher.disconnect()));
+  }
 
   api.get('/backup', (_req, res) => {
     const file = `expenses-${localDate()}.db`;

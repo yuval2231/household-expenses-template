@@ -31,3 +31,29 @@ jobs:
           docker exec app node scripts/check-browser.js
           docker exec app cat /sys/fs/cgroup/memory.peak
           test "$(docker inspect -f '{{.State.OOMKilled}}' app)" = false
+      - name: שרת הצפייה עולה בלי הרשאות root
+        run: |
+          docker build -t viewer -f Dockerfile.viewer .
+          docker run -d --name viewer -p 3001:3000 -v viewer:/data -e DATA_DIR=/data -e UPLOAD_SECRET=$(openssl rand -hex 32) viewer
+          for i in $(seq 1 15); do curl -fs localhost:3001/healthz && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3001/api/snapshot)" = 401
+          docker exec viewer grep -E '^Uid:\s+1000' /proc/1/status
+  install:
+    # דקות של Mac ו-Windows יקרות במאגר פרטי, ולכן שם רק ב-PR
+    if: github.event_name == 'pull_request' || !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: התקנה, כניסה, עדכון והסרה
+        run: node scripts/check-install.js

@@ -163,6 +163,7 @@ tfoot td { font-weight: 700; background: var(--mint); }
 .items input:not([type=color]) { flex: 1; min-width: 120px; width: auto; }
 
 /* חלון וכניסה */
+.qr { width: min(280px, 100%); display: block; margin: auto; border-radius: 12px; }
 dialog { border: 0; border-radius: 24px; padding: 26px; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); color: inherit; box-shadow: 0 20px 60px #20334c55; }
 dialog::backdrop { background: #20334c80; }
 dialog h2 { font-size: 1.25rem; color: var(--navy); overflow-wrap: anywhere; }
