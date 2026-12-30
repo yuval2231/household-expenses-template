@@ -1,6 +1,6 @@
 {
   "name": "הוצאות הבית", "short_name": "הוצאות", "lang": "he", "dir": "rtl",
-  "start_url": "/", "display": "standalone", "background_color": "#F4F6FA", "theme_color": "#20334C",
+  "start_url": "/", "display": "standalone", "background_color": "#EDF4F3", "theme_color": "#FFFFFF",
   "icons": [
     { "src": "/icon-180.png", "sizes": "180x180", "type": "image/png" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }

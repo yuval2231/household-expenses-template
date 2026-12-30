@@ -4,6 +4,15 @@ import { bars, donut, monthColumns } from './charts.js';
 const $ = (s, root = document) => root.querySelector(s);
 const root = $('#app');
 const PAGES = { overview: 'סקירה', analytics: 'ניתוח', transactions: 'עסקאות', settings: 'הגדרות' };
+// איורים קטנים לקישוט בלבד. השם הכתוב הוא מה שקורא מסך מקריא
+const icon = (d) => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICONS = {
+  overview: icon('M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z'),
+  analytics: icon('M12 3a9 9 0 1 0 9 9h-9zM16 3.5A9 9 0 0 1 20.500 8H16z'),
+  transactions: icon('M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'),
+  settings: icon('M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0'),
+};
+const MARK = html`<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#0A5D56"/><circle cx="16" cy="16" r="8" fill="none" stroke="#7FD0C5" stroke-width="5"/><path d="M16 8a8 8 0 0 1 8 8" fill="none" stroke="#F2A877" stroke-width="5"/></svg>`;
 const PERIODS = [['month', 'החודש'], ['prev', 'חודש קודם'], ['1', '30 יום'], ['3', '3 חודשים'], ['12', 'שנה'], ['custom', 'תאריכים']];
 const NONE = { id: 0, name: 'לא מסווג', color: '#B3BECA' };
 const FRESH = { period: 'month', from: '', to: '', owner: 'all', cards: [], hidden: [] };
@@ -72,7 +81,7 @@ const amountText = (t) => (t.amount === null ? `${t.original_amount} ${t.origina
 const txRow = (t, brief = false) => html`<button class="tx ${brief ? 'brief' : ''} ${t.excluded ? 'out' : ''}" data-act="edit" data-id="${t.id}">
   <span class="num when">${dayName(t.date)}</span>
   <span class="what">${t.description}${t.installments ? html` <span class="tag">תשלום ${t.installment} מתוך ${t.installments}</span>` : ''}${t.excluded ? html` <span class="tag">לא נספר</span>` : ''}${t.amount === null ? html` <span class="tag">חסר סכום בשקלים</span>` : ''}
-    <small>${brief ? cat(t.category_id).name : source(t)}${!solo() ? html`<span class="${brief ? '' : 'narrow'}"> · ${ownerName(t.owner)}</span>` : ''}${t.note ? ` · ${t.note}` : ''}</small></span>
+    <small>${brief ? html`<span class="dot small" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}` : source(t)}${!solo() ? html`<span class="${brief ? '' : 'narrow'}"> · ${ownerName(t.owner)}</span>` : ''}${t.note ? ` · ${t.note}` : ''}</small></span>
   ${!brief && html`<span class="cat"><span class="dot" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}</span><span class="who">${solo() ? '' : ownerName(t.owner)}</span>`}
   <span class="num">${amountText(t)}</span></button>`;
 
@@ -475,8 +484,8 @@ function render() {
   const at = document.activeElement?.dataset || {};
   const focus = (at.act || at.change) && `${['.pop', '.donut'].find((x) => document.activeElement.closest(x)) || ''} ${at.act ? `[data-act="${at.act}"]${at.id ? `[data-id="${at.id}"]` : ''}` : `[data-change="${at.change}"][value="${document.activeElement.value}"]`}`;
   const current = page();
-  root.innerHTML = html`<header class="top"><div class="top-in"><span class="brand">הוצאות הבית</span>
-      <nav class="nav" aria-label="ראשי">${Object.entries(PAGES).map(([id, name]) => html`<a href="#${id}" ${id === current ? html`aria-current="page"` : ''}>${name}</a>`)}</nav></div>
+  root.innerHTML = html`<header class="top"><div class="top-in"><span class="brand">${MARK}הוצאות הבית</span>
+      <nav class="nav" aria-label="ראשי">${Object.entries(PAGES).map(([id, name]) => html`<a href="#${id}" ${id === current ? html`aria-current="page"` : ''}>${ICONS[id]}${name}</a>`)}</nav></div>
     ${S.demo && html`<div class="banner">הדגמה: כל הנתונים מומצאים, ושינויים נמחקים כשסוגרים את השרת.</div>`}
     ${S.storageWarning && html`<div class="banner"><b>לא מחובר אחסון קבוע.</b> צריך להוסיף Volume ב-Railway, אחרת כל הנתונים יימחקו בפריסה הבאה.</div>`}</header>
     <main tabindex="-1">${{ overview, analytics, transactions, settings }[current]()}</main>`;
@@ -496,7 +505,7 @@ function gate(content, onSubmit) {
     try { await onSubmit(new FormData(e.target)); await reload(); } catch (err) { button.disabled = false; Object.assign($('.gate .error'), { textContent: err.message, hidden: false }); }
   });
 }
-const login = () => gate(html`<h1>הוצאות הבית</h1><label class="field">סיסמה${secret('password', 'current-password', 'autofocus')}</label><button class="btn primary">כניסה</button>`,
+const login = () => gate(html`${MARK}<h1>הוצאות הבית</h1><label class="field">סיסמה${secret('password', 'current-password', 'autofocus')}</label><button class="btn primary">כניסה</button>`,
   (data) => api('POST', '/login', { password: data.get('password') }));
 const setup = () => gate(html`<h1>מי בבית?</h1><p>לכל אדם יוצגו ההוצאות שלו, ולצידן ההוצאות המשותפות. לשימוש אישי ממלאים שם אחד.</p>
     <label class="field">שם ראשון<input name="name" required autofocus maxlength="30"></label><label class="field">שם שני<input name="name" placeholder="לא חובה" maxlength="30"></label>
