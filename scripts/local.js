@@ -101,7 +101,7 @@ async function install() {
     mkdirSync(join(macApp, 'Contents', 'MacOS'), { recursive: true });
     writeFileSync(join(macApp, 'Contents', 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleName</key><string>${NAME}</string><key>CFBundleIdentifier</key><string>${LABEL}.open</string><key>CFBundleExecutable</key><string>open</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleIconFile</key><string>icon</string><key>LSUIElement</key><true/></dict></plist>\n`);
+<plist version="1.0"><dict><key>CFBundleName</key><string>${NAME}</string><key>CFBundleIdentifier</key><string>${LABEL}.open</string><key>CFBundleExecutable</key><string>open</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleIconFile</key><string>icon</string><key>LSUIElement</key><true/><key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array></dict></plist>\n`);
     writeFileSync(join(macApp, 'Contents', 'MacOS', 'open'), `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(script)} open\n`, { mode: 0o755 });
     mkdirSync(join(macApp, 'Contents', 'Resources'), { recursive: true });
     sh('/usr/bin/sips', ['-s', 'format', 'icns', join(APP, 'public', 'icon-512.png'), '--out', join(macApp, 'Contents', 'Resources', 'icon.icns')]);
