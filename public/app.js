@@ -36,6 +36,15 @@ const byWho = (t) => (filter.owner === 'all' || t.owner === filter.owner) && (!f
 const visible = (t) => !filter.hidden.includes(t.category_id || 0);
 const inRange = ({ from, to }) => (t) => t.date >= from && t.date <= to;
 
+const catTools = () => html`<div class="cat-tools"><button class="link" data-act="cats-none">ניקוי הכול</button><button class="link" data-act="cats-all">סימון הכול</button></div>`;
+const onlyButton = (c) => html`<button type="button" class="link only" data-act="cats-only" data-id="${c.id}" aria-label="הצגת ${c.name} בלבד">רק</button>`;
+function catsLabel(cats) {
+  const on = cats.filter((c) => !filter.hidden.includes(c.id));
+  if (on.length === cats.length) return 'כל הקטגוריות';
+  if (!on.length) return 'לא נבחרו קטגוריות';
+  return on.length <= 2 ? on.map((c) => c.name).join(', ') : `${on.length} מתוך ${cats.length} קטגוריות`;
+}
+
 function filterBar() {
   const cardOptions = [...S.cards.map((c) => [c.id, cardName(c)]), [0, 'ללא כרטיס']];
   const cats = [...S.categories, NONE];
@@ -50,8 +59,8 @@ function filterBar() {
       ${!solo() && html`<div class="seg">${[{ id: 'all', name: 'כולם' }, ...owners()].map((o) => html`<button data-act="owner" data-id="${o.id}" aria-pressed="${filter.owner === o.id}">${o.name}</button>`)}</div>`}
       <details class="pop" data-pop="cards"><summary class="btn">${filter.cards.length ? `${filter.cards.length} אמצעי תשלום` : 'כל הכרטיסים'} ▾</summary>
         <div class="pop-body">${cardOptions.map(([id, name]) => html`<label class="check"><input type="checkbox" data-change="card" value="${id}" ${filter.cards.includes(id) ? 'checked' : ''}>${name}</label>`)}</div></details>
-      <details class="pop" data-pop="cats"><summary class="btn">${filter.hidden.length ? `${filter.hidden.length} קטגוריות מוסתרות` : 'כל הקטגוריות'} ▾</summary>
-        <div class="pop-body">${cats.map((c) => html`<label class="check"><input type="checkbox" data-change="category" value="${c.id}" ${filter.hidden.includes(c.id) ? '' : 'checked'}><span class="dot" style="background:${c.color};margin:0"></span>${c.name}</label>`)}</div></details>
+      <details class="pop" data-pop="cats"><summary class="btn">${catsLabel(cats)} ▾</summary>
+        <div class="pop-body">${catTools()}${cats.map((c) => html`<div class="cat-row"><label class="check"><input type="checkbox" data-change="category" value="${c.id}" ${filter.hidden.includes(c.id) ? '' : 'checked'}><span class="dot" style="background:${c.color};margin:0"></span>${c.name}</label>${onlyButton(c)}</div>`)}</div></details>
       ${JSON.stringify(filter) !== JSON.stringify(FRESH) && html`<button class="link" data-act="reset">איפוס</button>`}
     </div></section>`;
 }
@@ -126,11 +135,11 @@ function analytics() {
   return html`<div class="head"><div><h1>ניתוח</h1><p class="muted">${dayName(range.from)} עד ${dayName(range.to)}</p></div></div>
     ${filterBar()}
     ${foreign > 0 && html`<div class="notice warn"><span>${foreign} עסקאות במטבע זר לא נכללות בסכומים, כי עוד אין להן סכום בשקלים.</span><a class="btn" href="#transactions">לעסקאות</a></div>`}
-    <section class="panel"><div class="panel-head"><h2>הוצאות לפי קטגוריה</h2><span class="muted">בטלו סימון כדי להוציא קטגוריה מכל הגרפים</span></div>
-      ${rows.length ? html`<div class="donut"><div>${total > 0 ? donut(rows.filter((r) => r.on), total) : html`<p class="empty">אין הוצאות להצגה</p>`}</div>
-        <ul class="legend">${rows.map((r) => html`<li class="${r.on ? '' : 'off'}"><input type="checkbox" data-change="category" value="${r.id}" ${r.on ? 'checked' : ''} aria-label="הצגת ${r.name}">
-          <span class="dot" style="background:${r.color}"></span><button class="link" data-act="open-category" data-id="${r.id}">${r.name}</button>
-          <span class="num">${money(r.value)}</span><span class="num muted">${r.on ? percent(r.value, total) : ''}</span></li>`)}</ul></div>` : html`<p class="empty">אין הוצאות בטווח ובסינון שנבחרו</p>`}</section>
+    <section class="panel"><div class="panel-head"><h2>הוצאות לפי קטגוריה</h2><span class="muted">הסימון קובע מה נכלל בכל הגרפים</span></div>
+      ${rows.length ? html`<div class="donut"><div>${total > 0 ? donut(rows.filter((r) => r.on), total) : html`<p class="empty">${rows.some((r) => r.on) ? 'אין הוצאות להצגה' : 'סמנו קטגוריה אחת או יותר כדי לראות נתונים'}</p>`}</div>
+        <div>${catTools()}<ul class="legend">${rows.map((r) => html`<li class="${r.on ? '' : 'off'}"><input type="checkbox" data-change="category" value="${r.id}" ${r.on ? 'checked' : ''} aria-label="הצגת ${r.name}">
+          <span class="dot" style="background:${r.color}"></span><button class="link" data-act="open-category" data-id="${r.id}">${r.name}</button>${onlyButton(r)}
+          <span class="num">${money(r.value)}</span><span class="num muted">${r.on ? percent(r.value, total) : ''}</span></li>`)}</ul></div></div>` : html`<p class="empty">אין הוצאות בטווח ובסינון שנבחרו</p>`}</section>
     <section class="panel"><div class="panel-head"><h2>סך ההוצאות בכל חודש</h2><span class="muted">${short ? 'ששת החודשים האחרונים בטווח' : ''}${months.some((m) => m.partial) ? `${short ? '. ' : ''}עמודה בהירה: חודש חלקי` : ''}</span></div>
       ${monthColumns(months)}</section>
     <section class="panel"><div class="panel-head"><h2>${solo() ? 'סכומים לפי קטגוריה' : 'מי הוציא על מה'}</h2></div>
@@ -152,7 +161,7 @@ function txList() {
   return html`<div class="panel-head"><span>${found.length === 1 ? 'עסקה אחת' : `${found.length} עסקאות`}, <b class="num">${money(sum(found.filter(counted)))}</b></span>
       <button class="link" data-act="export">הורדה לאקסל (CSV)</button></div>
     ${found.slice(0, list.limit).map((t) => txRow(t))}
-    ${!found.length && html`<p class="empty">לא נמצאו עסקאות. נסו טווח תאריכים רחב יותר.</p>`}
+    ${!found.length && html`<p class="empty">${allCats().every((c) => filter.hidden.includes(c)) ? 'לא נבחרו קטגוריות. סמנו אחת או יותר בסינון.' : 'לא נמצאו עסקאות. נסו טווח תאריכים רחב יותר.'}</p>`}
     ${found.length > list.limit && html`<div class="empty"><button class="btn" data-act="more">הצגת עוד</button></div>`}`;
 }
 const transactions = () => html`<div class="head"><h1>עסקאות</h1><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
@@ -309,6 +318,9 @@ const ACT = {
   period: (id) => setFilter({ period: id }),
   owner: (id) => setFilter({ owner: id }),
   reset: () => setFilter(FRESH),
+  'cats-all': () => setFilter({ hidden: [] }),
+  'cats-none': () => setFilter({ hidden: allCats() }),
+  'cats-only': (id) => setFilter({ hidden: allCats().filter((c) => c !== Number(id)) }),
   sort: (id) => { list.sort = id; render(); },
   more: () => { list.limit += 200; render(); },
   edit: (id) => editTx(find('transactions', id)),
@@ -357,9 +369,10 @@ const CHANGE = {
 const guard = async (fn) => { try { await fn(); } catch (e) { toast(e.message); if (S) await reload().catch(() => {}); } };
 
 document.addEventListener('click', (e) => {
+  // קודם סוגרים תפריטים אחרים. הפעולה מציירת מחדש, ואז הלחיצה כבר לא נראית כאילו היא בתוך התפריט
+  document.querySelectorAll('.pop[open]').forEach((p) => { if (!p.contains(e.target)) p.open = false; });
   const el = e.target.closest('[data-act]');
   if (el) guard(() => ACT[el.dataset.act](el.dataset.id, el));
-  document.querySelectorAll('.pop[open]').forEach((p) => { if (!p.contains(e.target)) p.open = false; });
 });
 document.addEventListener('change', (e) => { const fn = CHANGE[e.target.dataset?.change]; if (fn) guard(() => fn(e.target)); });
 document.addEventListener('input', (e) => { if (e.target.id === 'search') { list.search = e.target.value; list.limit = 100; $('#tx-list').innerHTML = txList(); } });
@@ -414,6 +427,10 @@ function exportCsv() {
 /* ---------- טעינה ---------- */
 function render() {
   const open = $('.pop[open]')?.dataset.pop;
+  const scroll = $('.pop[open] .pop-body')?.scrollTop;
+  // הציור מחדש מחליף את הרכיבים, ולכן מחזירים את המיקוד למי שמנווט במקלדת
+  const at = document.activeElement?.dataset || {};
+  const focus = (at.act || at.change) && `${['.pop', '.donut'].find((x) => document.activeElement.closest(x)) || ''} ${at.act ? `[data-act="${at.act}"]${at.id ? `[data-id="${at.id}"]` : ''}` : `[data-change="${at.change}"][value="${document.activeElement.value}"]`}`;
   const current = page();
   root.innerHTML = html`<header class="top"><div class="top-in"><span class="brand">הוצאות הבית</span>
       <nav class="nav" aria-label="ראשי">${Object.entries(PAGES).map(([id, name]) => html`<a href="#${id}" ${id === current ? html`aria-current="page"` : ''}>${name}</a>`)}</nav></div></header>
@@ -421,7 +438,8 @@ function render() {
     ${S.storageWarning && html`<div class="banner"><b>לא מחובר אחסון קבוע.</b> צריך להוסיף Volume ב-Railway, אחרת כל הנתונים יימחקו בפריסה הבאה.</div>`}
     <main>${{ overview, analytics, transactions, settings }[current]()}</main>`;
   document.title = `${PAGES[current]} · הוצאות הבית`;
-  if (open) { const p = $(`[data-pop=${open}]`); if (p) p.open = true; }
+  if (open) { const p = $(`[data-pop=${open}]`); if (p) { p.open = true; $('.pop-body', p).scrollTop = scroll; } }
+  if (focus) $(focus, root)?.focus({ preventScroll: true });
   tip.hidden = true;
 }
 
