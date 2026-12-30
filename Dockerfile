@@ -12,7 +12,8 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+# בלי סקריפטים של חבילות: רק הגרסאות המדויקות שב-package-lock.json
+RUN npm ci --omit=dev --ignore-scripts
 COPY . .
 
 CMD ["node", "server.js"]

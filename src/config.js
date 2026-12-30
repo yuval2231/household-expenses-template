@@ -1,12 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 process.env.TZ ||= 'Asia/Jerusalem';
+// במצב DEBUG ספריית הייבוא כותבת עסקאות ליומן השרת
+delete process.env.DEBUG;
 
 // קריאת .env בהרצה מקומית. משתנים שכבר הוגדרו בסביבה גוברים.
 if (existsSync('.env')) {
   for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
-    if (m && m[2] && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
+    if (m && m[2] && m[1] !== 'DEBUG' && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
   }
 }
 

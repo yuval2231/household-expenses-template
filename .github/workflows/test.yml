@@ -14,7 +14,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm audit signatures
       - run: npm test
   docker:
     runs-on: ubuntu-latest
@@ -27,6 +28,6 @@ jobs:
           docker run -d --name app -m 512m --memory-swap 512m -p 3000:3000 -e APP_PASSWORD=ci-only-password -e ENCRYPTION_KEY=$(openssl rand -hex 32) -e DATA_DIR=/data household-expenses
           for i in $(seq 1 15); do curl -fs localhost:3000/healthz && break; sleep 1; done
           curl -fs localhost:3000/healthz
-          docker exec app chromium --headless --no-sandbox --disable-dev-shm-usage --dump-dom http://localhost:3000/ | grep -q 'type="password"'
+          docker exec app chromium --headless --no-sandbox --disable-dev-shm-usage --virtual-time-budget=10000 --dump-dom http://localhost:3000/ | grep -q 'type="password"'
           docker exec app cat /sys/fs/cgroup/memory.peak
           test "$(docker inspect -f '{{.State.OOMKilled}}' app)" = false
