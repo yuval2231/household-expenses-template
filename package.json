@@ -1,0 +1,18 @@
+{
+  "name": "household-expenses",
+  "version": "1.0.0",
+  "private": true,
+  "description": "מעקב הוצאות משותף לבית, עם ייבוא מחברות האשראי בישראל",
+  "type": "module",
+  "engines": { "node": ">=22.22.2" },
+  "scripts": {
+    "start": "node server.js",
+    "demo": "node scripts/demo.js",
+    "setup": "node scripts/setup.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "israeli-bank-scrapers-core": "6.13.3"
+  }
+}

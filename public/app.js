@@ -1,0 +1,461 @@
+import { addMonths, api, counted, dayName, daysIn, groupSum, html, money, moneyExact, monthName, percent, rangeOf, sum } from './lib.js';
+import { bars, donut, monthColumns } from './charts.js';
+
+const $ = (s, root = document) => root.querySelector(s);
+const root = $('#app');
+const PAGES = { overview: 'סקירה', analytics: 'ניתוח', transactions: 'עסקאות', settings: 'הגדרות' };
+const PERIODS = [['month', 'החודש'], ['1', 'חודש אחורה'], ['3', '3 חודשים'], ['12', 'שנה'], ['custom', 'תאריכים']];
+const NONE = { id: 0, name: 'לא מסווג', color: '#B3BECA' };
+const FRESH = { period: 'month', from: '', to: '', owner: 'all', cards: [], hidden: [] };
+
+let S;
+let filter = { ...FRESH, ...JSON.parse(localStorage.getItem('filter') || '{}') };
+let list = { search: '', sort: 'date', limit: 100 };
+let poll;
+let beforeDrill = null; // הסינון שהיה לפני מעבר מגרף לעסקאות
+
+const page = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : 'overview');
+const solo = () => S.people.length === 1;
+const cat = (id) => S.categories.find((c) => c.id === id) || NONE;
+const owners = () => [...S.people.map((p) => ({ id: String(p.id), name: p.name, color: p.color })), ...(solo() ? [] : [{ id: 'shared', name: 'משותף', color: '#7F95A6' }])];
+const ownerName = (id) => owners().find((o) => o.id === id)?.name || 'משותף';
+const cardName = (c) => c.label || `${S.companies[c.company].name} ${c.number.slice(-4)}`;
+const source = (t) => {
+  const c = S.cards.find((x) => x.id === t.card_id);
+  return c ? cardName(c) : t.source === 'recurring' ? 'הוצאה קבועה' : 'נוסף ידנית';
+};
+
+/* ---------- סינון ---------- */
+function setFilter(change) {
+  filter = { ...filter, ...change };
+  localStorage.setItem('filter', JSON.stringify(beforeDrill || filter));
+  list.limit = 100;
+  render();
+}
+const byWho = (t) => (filter.owner === 'all' || t.owner === filter.owner) && (!filter.cards.length || filter.cards.includes(t.card_id || 0));
+const visible = (t) => !filter.hidden.includes(t.category_id || 0);
+const inRange = ({ from, to }) => (t) => t.date >= from && t.date <= to;
+
+function filterBar() {
+  const cardOptions = [...S.cards.map((c) => [c.id, cardName(c)]), [0, 'ללא כרטיס']];
+  const cats = [...S.categories, NONE];
+  return html`<section class="panel filters" aria-label="סינון">
+    <div class="row">
+      <div class="seg">${PERIODS.map(([id, name]) => html`<button data-act="period" data-id="${id}" aria-pressed="${filter.period === id}">${name}</button>`)}</div>
+      ${filter.period === 'custom' && html`<div class="row">
+        <input type="date" aria-label="מתאריך" data-change="from" value="${rangeOf(filter, S.today).from}">
+        <span>עד</span><input type="date" aria-label="עד תאריך" data-change="to" value="${rangeOf(filter, S.today).to}"></div>`}
+    </div>
+    <div class="row">
+      ${!solo() && html`<div class="seg">${[{ id: 'all', name: 'כולם' }, ...owners()].map((o) => html`<button data-act="owner" data-id="${o.id}" aria-pressed="${filter.owner === o.id}">${o.name}</button>`)}</div>`}
+      <details class="pop" data-pop="cards"><summary class="btn">${filter.cards.length ? `${filter.cards.length} אמצעי תשלום` : 'כל הכרטיסים'} ▾</summary>
+        <div class="pop-body">${cardOptions.map(([id, name]) => html`<label class="check"><input type="checkbox" data-change="card" value="${id}" ${filter.cards.includes(id) ? 'checked' : ''}>${name}</label>`)}</div></details>
+      <details class="pop" data-pop="cats"><summary class="btn">${filter.hidden.length ? `${filter.hidden.length} קטגוריות מוסתרות` : 'כל הקטגוריות'} ▾</summary>
+        <div class="pop-body">${cats.map((c) => html`<label class="check"><input type="checkbox" data-change="category" value="${c.id}" ${filter.hidden.includes(c.id) ? '' : 'checked'}><span class="dot" style="background:${c.color};margin:0"></span>${c.name}</label>`)}</div></details>
+      ${JSON.stringify(filter) !== JSON.stringify(FRESH) && html`<button class="link" data-act="reset">איפוס</button>`}
+    </div></section>`;
+}
+
+/* ---------- רכיבים ---------- */
+const amountText = (t) => (t.amount === null ? `${t.original_amount} ${t.original_currency}` : moneyExact(t.amount));
+const txRow = (t, brief = false) => html`<button class="tx ${brief ? 'brief' : ''} ${t.excluded ? 'out' : ''}" data-act="edit" data-id="${t.id}">
+  <span class="num when">${dayName(t.date)}</span>
+  <span class="what">${t.description}${t.installments ? html` <span class="tag">תשלום ${t.installment} מתוך ${t.installments}</span>` : ''}${t.excluded ? html` <span class="tag">לא נספר</span>` : ''}${t.amount === null ? html` <span class="tag">חסר סכום בשקלים</span>` : ''}
+    <small>${brief ? cat(t.category_id).name : source(t)}${!solo() ? ` · ${ownerName(t.owner)}` : ''}${t.note ? ` · ${t.note}` : ''}</small></span>
+  ${!brief && html`<span class="cat"><span class="dot" style="background:${cat(t.category_id).color}"></span>${cat(t.category_id).name}</span><span class="who">${solo() ? '' : ownerName(t.owner)}</span>`}
+  <span class="num">${amountText(t)}</span></button>`;
+
+const emptyData = () => html`<div class="panel empty"><h2>עוד אין הוצאות</h2><p>חברו כרטיס אשראי בהגדרות, או הוסיפו הוצאה ידנית.</p>
+  <div class="row"><a class="btn primary" href="#settings">חיבור כרטיס</a><button class="btn" data-act="add">הוספת הוצאה</button></div></div>`;
+
+/* ---------- סקירה ---------- */
+function overview() {
+  const ym = S.today.slice(0, 7), day = Number(S.today.slice(8)), prev = addMonths(ym, -1);
+  const all = S.transactions.filter(counted);
+  const now = all.filter(inRange({ from: `${ym}-01`, to: S.today }));
+  // משווים לאותו מספר ימים בחודש הקודם, אחרת חודש חלקי נראה תמיד זול
+  const before = sum(all.filter(inRange({ from: `${prev}-01`, to: `${prev}-${String(Math.min(day, daysIn(prev))).padStart(2, '0')}` })));
+  const total = sum(now), diff = total - before, mine = groupSum(now, 'owner');
+  const top = [...groupSum(now, 'category_id')].map(([id, value]) => ({ ...cat(id), value })).filter((r) => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 6);
+  const unsorted = S.transactions.filter((t) => !t.category_id && counted(t)).length;
+  const broken = S.connections.filter((c) => c.status === 'error').length;
+  return html`<div class="head"><div><h1>${monthName(ym)}</h1><p class="muted">1 עד ${day} בחודש</p></div><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
+    ${broken > 0 && html`<div class="notice warn"><span>${broken === 1 ? 'חיבור אחד לא התעדכן.' : `${broken} חיבורים לא התעדכנו.`} הסכומים עשויים להיות חלקיים.</span><a class="btn" href="#settings">לבדיקה</a></div>`}
+    ${!S.transactions.length ? emptyData() : html`
+    <section class="totals" aria-label="סיכום החודש">
+      <div><span>הוצאנו סך הכול</span><b class="num">${money(total)}</b>
+        <span class="muted">${before > 0 ? html`<span class="num">${money(Math.abs(diff))}</span> ${diff >= 0 ? 'יותר' : 'פחות'} מאותם ימים ב${monthName(prev)}` : 'אין עדיין חודש קודם להשוואה'}</span></div>
+      ${!solo() && owners().map((o) => html`<div><span><span class="dot" style="background:${o.color}"></span>${o.name}</span><b class="num">${money(mine.get(o.id) || 0)}</b><span class="muted">${percent(mine.get(o.id) || 0, total)}</span></div>`)}
+      <div><span>ממוצע ליום</span><b class="num">${money(total / day)}</b><span class="muted">עד כה החודש</span></div>
+    </section>
+    ${unsorted > 0 && html`<div class="notice"><span>${unsorted === 1 ? 'עסקה אחת מחכה' : `${unsorted} עסקאות מחכות`} לקטגוריה. סיווג אחד מלמד את כל החיובים הבאים מאותו בית עסק.</span><button class="btn" data-act="unsorted">לסיווג</button></div>`}
+    <div class="two">
+      <section class="panel"><div class="panel-head"><h2>לאן הלך הכסף החודש</h2><a href="#analytics" class="link">לניתוח המלא</a></div>
+        ${top.length ? bars(top, 'month-category') : html`<p class="muted">עוד אין הוצאות החודש.</p>`}</section>
+      <section class="panel"><div class="panel-head"><h2>עסקאות אחרונות</h2><a href="#transactions" class="link">לכל העסקאות</a></div>
+        ${S.transactions.slice(0, 6).map((t) => txRow(t, true))}</section>
+    </div>`}`;
+}
+
+/* ---------- ניתוח ---------- */
+function analytics() {
+  if (!S.transactions.length) return html`<h1>ניתוח</h1>${emptyData()}`;
+  const range = rangeOf(filter, S.today);
+  const who = S.transactions.filter((t) => counted(t) && byWho(t));
+  const period = who.filter(inRange(range));
+  const shown = period.filter(visible);
+  const total = sum(shown);
+  const rows = [...groupSum(period, 'category_id')].map(([id, value]) => ({ ...cat(id), value, on: !filter.hidden.includes(id || 0) })).sort((a, b) => b.value - a.value);
+
+  // בטווח קצר עמודה אחת לא אומרת כלום, ולכן מציגים לפחות חצי שנה
+  const end = range.to.slice(0, 7);
+  const short = range.from.slice(0, 7) > addMonths(end, -2);
+  const first = short ? addMonths(end, -5) : range.from.slice(0, 7);
+  const months = [];
+  for (let ym = first; ym <= end; ym = addMonths(ym, 1)) {
+    const from = short || ym !== first ? `${ym}-01` : range.from;
+    const last = `${ym}-${daysIn(ym)}`, to = ym === end && range.to < last ? range.to : last;
+    months.push({ ym, partial: from > `${ym}-01` || to < last, value: sum(who.filter((t) => visible(t) && t.date >= from && t.date <= to)) });
+  }
+
+  const cols = owners();
+  const cell = (id, o) => sum(shown.filter((t) => (t.category_id || 0) === id && t.owner === o));
+  const biggest = [...shown].sort((a, b) => b.amount - a.amount).slice(0, 10);
+  const foreign = S.transactions.filter((t) => t.amount === null && !t.excluded && byWho(t) && inRange(range)(t)).length;
+
+  return html`<div class="head"><div><h1>ניתוח</h1><p class="muted">${dayName(range.from)} עד ${dayName(range.to)}</p></div></div>
+    ${filterBar()}
+    ${foreign > 0 && html`<div class="notice warn"><span>${foreign} עסקאות במטבע זר לא נכללות בסכומים, כי עוד אין להן סכום בשקלים.</span><a class="btn" href="#transactions">לעסקאות</a></div>`}
+    <section class="panel"><div class="panel-head"><h2>הוצאות לפי קטגוריה</h2><span class="muted">בטלו סימון כדי להוציא קטגוריה מכל הגרפים</span></div>
+      ${rows.length ? html`<div class="donut"><div>${total > 0 ? donut(rows.filter((r) => r.on), total) : html`<p class="empty">אין הוצאות להצגה</p>`}</div>
+        <ul class="legend">${rows.map((r) => html`<li class="${r.on ? '' : 'off'}"><input type="checkbox" data-change="category" value="${r.id}" ${r.on ? 'checked' : ''} aria-label="הצגת ${r.name}">
+          <span class="dot" style="background:${r.color}"></span><button class="link" data-act="open-category" data-id="${r.id}">${r.name}</button>
+          <span class="num">${money(r.value)}</span><span class="num muted">${r.on ? percent(r.value, total) : ''}</span></li>`)}</ul></div>` : html`<p class="empty">אין הוצאות בטווח ובסינון שנבחרו</p>`}</section>
+    <section class="panel"><div class="panel-head"><h2>סך ההוצאות בכל חודש</h2><span class="muted">${short ? 'ששת החודשים האחרונים בטווח' : ''}${months.some((m) => m.partial) ? `${short ? '. ' : ''}עמודה בהירה: חודש חלקי` : ''}</span></div>
+      ${monthColumns(months)}</section>
+    <section class="panel"><div class="panel-head"><h2>${solo() ? 'סכומים לפי קטגוריה' : 'מי הוציא על מה'}</h2></div>
+      <div class="scroll"><table><thead><tr><th>קטגוריה</th>${!solo() && cols.map((o) => html`<th class="n">${o.name}</th>`)}<th class="n">סך הכול</th></tr></thead>
+        <tbody>${rows.filter((r) => r.on).map((r) => html`<tr><td><span class="dot" style="background:${r.color}"></span>${r.name}</td>${!solo() && cols.map((o) => html`<td class="n num">${cell(r.id, o.id) ? money(cell(r.id, o.id)) : '–'}</td>`)}<td class="n num">${money(r.value)}</td></tr>`)}</tbody>
+        <tfoot><tr><td>סך הכול</td>${!solo() && cols.map((o) => html`<td class="n num">${money(sum(shown.filter((t) => t.owner === o.id)))}</td>`)}<td class="n num">${money(total)}</td></tr></tfoot></table></div></section>
+    <section class="panel"><div class="panel-head"><h2>העסקאות הגדולות</h2></div>${biggest.length ? biggest.map((t) => txRow(t)) : html`<p class="empty">אין עסקאות להצגה</p>`}</section>`;
+}
+
+/* ---------- עסקאות ---------- */
+function matching() {
+  const q = list.search.trim().toLowerCase();
+  const found = S.transactions.filter((t) => byWho(t) && visible(t) && inRange(rangeOf(filter, S.today))(t)
+    && (!q || `${t.description} ${t.note || ''} ${t.memo || ''} ${cat(t.category_id).name} ${t.amount}`.toLowerCase().includes(q)));
+  return list.sort === 'amount' ? found.sort((a, b) => (b.amount ?? Infinity) - (a.amount ?? Infinity)) : found;
+}
+function txList() {
+  const found = matching();
+  return html`<div class="panel-head"><span>${found.length === 1 ? 'עסקה אחת' : `${found.length} עסקאות`}, <b class="num">${money(sum(found.filter(counted)))}</b></span>
+      <button class="link" data-act="export">הורדה לאקסל (CSV)</button></div>
+    ${found.slice(0, list.limit).map((t) => txRow(t))}
+    ${!found.length && html`<p class="empty">לא נמצאו עסקאות. נסו טווח תאריכים רחב יותר.</p>`}
+    ${found.length > list.limit && html`<div class="empty"><button class="btn" data-act="more">הצגת עוד</button></div>`}`;
+}
+const transactions = () => html`<div class="head"><h1>עסקאות</h1><button class="btn primary" data-act="add">הוספת הוצאה</button></div>
+  ${!S.transactions.length ? emptyData() : html`${filterBar()}
+  <div class="row"><input type="search" id="search" placeholder="חיפוש לפי בית עסק, קטגוריה או סכום" aria-label="חיפוש" value="${list.search}" style="flex:1;min-width:200px;width:auto">
+    <div class="seg"><button data-act="sort" data-id="date" aria-pressed="${list.sort === 'date'}">לפי תאריך</button><button data-act="sort" data-id="amount" aria-pressed="${list.sort === 'amount'}">לפי סכום</button></div></div>
+  <section class="panel" id="tx-list">${txList()}</section>`}`;
+
+/* ---------- הגדרות ---------- */
+const ownerSelect = (value, attrs = '') => html`<select name="owner" aria-label="של מי" ${attrs}>${owners().map((o) => html`<option value="${o.id}" ${o.id === value ? 'selected' : ''}>${o.name}</option>`)}</select>`;
+const catSelect = (value, extra = true) => html`<select name="categoryId" data-change="${extra ? 'pick-category' : ''}"><option value="">בחירת קטגוריה</option>${S.categories.map((c) => html`<option value="${c.id}" ${c.id === value ? 'selected' : ''}>${c.name}</option>`)}${extra && html`<option value="new">+ קטגוריה חדשה</option>`}</select>`;
+const STATUS = { new: 'עוד לא יובא', queued: 'ממתין לייבוא', syncing: 'מייבא עכשיו…' };
+
+function settings() {
+  return html`<h1>הגדרות</h1>
+  <section class="panel"><div class="panel-head"><h2>חיבורים</h2><button class="btn primary" data-act="connect">חיבור חברה</button></div>
+    ${S.connections.length ? html`<ul class="items">${S.connections.map((c) => html`<li><span class="grow"><b>${S.companies[c.company].name}</b>${!solo() ? ` · ${ownerName(c.owner)}` : ''}<br>
+      <span class="${c.status === 'error' ? 'error' : 'muted'}">${STATUS[c.status] || c.error || `עודכן ${new Date(c.last_success).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}`}</span></span>
+      <button class="btn" data-act="sync" data-id="${c.id}" ${['syncing', 'queued'].includes(c.status) ? 'disabled' : ''}>ייבוא עכשיו</button>
+      <button class="link" data-act="credentials" data-id="${c.id}">עדכון פרטים</button><button class="link danger" data-act="disconnect" data-id="${c.id}">ניתוק</button></li>`)}</ul>
+      <p class="muted">${S.autoSyncHours ? `ייבוא אוטומטי כל ${S.autoSyncHours} שעות.` : 'הייבוא האוטומטי כבוי.'} עסקה נכנסת לכאן אחרי שחברת האשראי מאשרת אותה.</p>`
+    : html`<p class="muted">מקס, כאל, ישראכרט ואמריקן אקספרס, וגם בנקים. כל הכרטיסים שבאותו חשבון מגיעים בחיבור אחד.</p>`}</section>
+  ${S.cards.length > 0 && html`<section class="panel"><div class="panel-head"><h2>כרטיסים וחשבונות</h2><span class="muted">שם לתצוגה${solo() ? '' : ', ולמי הכרטיס שייך'}</span></div>
+    <ul class="items">${S.cards.map((c) => html`<li><span class="muted" style="min-width:10em">${S.companies[c.company].name} ${c.number.slice(-4)}</span>
+      <input data-change="card-label" data-id="${c.id}" value="${c.label || ''}" placeholder="שם לכרטיס" aria-label="שם לכרטיס ${c.number.slice(-4)}" maxlength="40">
+      ${!solo() && ownerSelect(c.owner, html`data-change="card-owner" data-id="${c.id}"`)}</li>`)}</ul></section>`}
+  <section class="panel"><div class="panel-head"><h2>קטגוריות</h2></div>
+    <ul class="items">${S.categories.map((c) => html`<li><input type="color" value="${c.color}" data-change="cat-color" data-id="${c.id}" aria-label="צבע של ${c.name}">
+      <input value="${c.name}" data-change="cat-name" data-id="${c.id}" aria-label="שם הקטגוריה" maxlength="40"><button class="link danger" data-act="delete-category" data-id="${c.id}">מחיקה</button></li>`)}</ul>
+    <form data-form="category" class="row"><input type="color" name="color" value="#5E8F88" aria-label="צבע"><input name="name" placeholder="קטגוריה חדשה" aria-label="קטגוריה חדשה" required maxlength="40" style="flex:1;width:auto"><button class="btn">הוספה</button></form></section>
+  <section class="panel"><div class="panel-head"><h2>מה האפליקציה למדה</h2></div>
+    ${S.rules.length ? html`<ul class="items">${S.rules.map((r) => html`<li><span class="grow">${r.merchant}${r.amount !== null ? html` בסביבות <span class="num">${moneyExact(r.amount)}</span>` : ''}</span><span><span class="dot" style="background:${cat(r.category_id).color}"></span>${cat(r.category_id).name}</span><button class="link danger" data-act="delete-rule" data-id="${r.id}">מחיקה</button></li>`)}</ul>`
+    : html`<p class="muted">כשמשנים קטגוריה לעסקה, האפליקציה זוכרת את הבחירה לחיובים הבאים. הכללים יופיעו כאן.</p>`}</section>
+  <section class="panel"><div class="panel-head"><h2>הוצאות קבועות</h2><button class="btn" data-act="add-recurring">הוספה</button></div>
+    ${S.recurring.length ? html`<ul class="items">${S.recurring.map((r) => html`<li><span class="grow">${r.description}, <span class="num">${moneyExact(r.amount)}</span> ב-${r.day} לחודש${!solo() ? ` · ${ownerName(r.owner)}` : ''}</span><button class="link danger" data-act="delete-recurring" data-id="${r.id}">הפסקה</button></li>`)}</ul>`
+    : html`<p class="muted">לתשלומים שלא עוברים בכרטיס, כמו שכר דירה בהעברה או בצ׳ק. הם יתווספו לבד בכל חודש.</p>`}</section>
+  <section class="panel"><div class="panel-head"><h2>אנשים</h2></div>
+    <ul class="items">${S.people.map((p) => html`<li><input type="color" value="${p.color}" data-change="person-color" data-id="${p.id}" aria-label="צבע של ${p.name}"><input value="${p.name}" data-change="person-name" data-id="${p.id}" aria-label="שם" maxlength="30">${!solo() && html`<button class="link danger" data-act="delete-person" data-id="${p.id}">הסרה</button>`}</li>`)}</ul>
+    <form data-form="person" class="row"><input name="name" placeholder="שם נוסף" aria-label="שם נוסף" required maxlength="30" style="flex:1;width:auto"><button class="btn">הוספה</button></form></section>
+  <section class="panel"><div class="panel-head"><h2>גיבוי ויציאה</h2></div>
+    <div class="row">${!S.demo && html`<a class="btn" href="/api/backup" download>הורדת גיבוי</a><button class="btn" data-act="logout">יציאה</button>`}<span class="muted">הגיבוי כולל את כל ההוצאות. פרטי ההתחברות שבו מוצפנים.</span></div></section>`;
+}
+
+/* ---------- חלונות ---------- */
+function dialog(content, onSubmit) {
+  const d = document.createElement('dialog');
+  d.innerHTML = html`<form method="dialog">${content}<p class="error" role="alert" hidden></p></form>`;
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  $('form', d).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = $('button.primary, button[type=submit]', d);
+    button.disabled = true;
+    try {
+      await onSubmit(Object.fromEntries(new FormData(e.target)), d);
+      d.close();
+      await reload();
+    } catch (err) {
+      Object.assign($('.error', d), { textContent: err.message, hidden: false });
+      button.disabled = false;
+    }
+  });
+  d.showModal();
+  return d;
+}
+const actions = (label, extra = '') => html`<div class="row"><button class="btn primary">${label}</button><button type="button" class="btn" data-close>ביטול</button>${extra}</div>`;
+const confirmBox = (title, body, label, fn) => dialog(html`<h2>${title}</h2><p>${body}</p>${actions(label)}`, fn);
+
+async function categoryId(data) {
+  if (data.categoryId !== 'new') return data.categoryId ? Number(data.categoryId) : null;
+  const used = new Set(S.categories.map((c) => c.color.toUpperCase()));
+  const color = ['#8A5A78', '#5E8F88', '#C27C2C', '#3E7CB1', '#9C4F63', '#6B7F2A', '#7663B0'].find((c) => !used.has(c)) || '#5E8F88';
+  return (await api('POST', '/categories', { name: data.newCategory, color })).id;
+}
+const newCat = html`<label class="field" data-new-category hidden>שם הקטגוריה החדשה<input name="newCategory" maxlength="40"></label>`;
+
+function editTx(t) {
+  const foreign = t.source === 'import' && t.original_currency && t.original_currency !== 'ILS';
+  const similar = S.transactions.filter((x) => x.merchant === t.merchant).length;
+  const cardOwner = S.cards.find((c) => c.id === t.card_id)?.owner;
+  dialog(html`<h2>${t.description}</h2>
+    <p class="muted"><span class="num">${amountText(t)}</span> · ${dayName(t.date)} · ${source(t)}${foreign && t.amount !== null ? ` · במקור ${t.original_amount} ${t.original_currency}` : ''}${t.memo ? html`<br>${t.memo}` : ''}</p>
+    <label class="field">קטגוריה${catSelect(t.category_id)}</label>${newCat}
+    <fieldset><legend>על מה להחיל את הקטגוריה</legend>
+      <label class="check"><input type="radio" name="scope" value="merchant" checked><span>כל החיובים מבית העסק, גם בעתיד${similar > 1 ? ` (${similar} עד היום)` : ''}</span></label>
+      ${t.amount !== null && html`<label class="check"><input type="radio" name="scope" value="amount"><span>רק חיובים ממנו בסביבות <span class="num">${moneyExact(Math.abs(t.amount))}</span>, גם בעתיד</span></label>`}
+      <label class="check"><input type="radio" name="scope" value="one"><span>רק העסקה הזאת</span></label></fieldset>
+    ${!solo() && html`<label class="field">של מי ההוצאה<select name="owner">${cardOwner && html`<option value="" ${t.own_owner === null ? 'selected' : ''}>לפי הכרטיס (${ownerName(cardOwner)})</option>`}${owners().map((o) => html`<option value="${o.id}" ${t.own_owner === o.id ? 'selected' : ''}>${o.name}</option>`)}</select></label>`}
+    ${(foreign || t.source === 'manual') && html`<label class="field">סכום בשקלים<input name="amount" type="number" step="0.01" value="${t.amount ?? ''}" dir="ltr"></label>`}
+    <label class="field">הערה<input name="note" maxlength="200" value="${t.note || ''}"></label>
+    <label class="check"><input type="checkbox" name="excluded" ${t.excluded ? 'checked' : ''}>לא לכלול בסכומים (למשל העברה בינינו)</label>
+    ${actions('שמירה', t.source === 'manual' && html`<button type="button" class="btn danger" data-act="delete-tx" data-id="${t.id}">מחיקה</button>`)}`,
+  async (data) => {
+    const picked = await categoryId(data);
+    const change = { note: data.note, excluded: data.excluded === 'on' };
+    if (!solo()) change.owner = data.owner || null;
+    if (data.amount) change.amount = Number(data.amount);
+    await api('PATCH', `/transactions/${t.id}`, change);
+    if (picked && (picked !== t.category_id || data.scope !== 'merchant')) await api('POST', `/transactions/${t.id}/categorize`, { categoryId: picked, scope: data.scope });
+    toast('נשמר');
+  });
+}
+
+const expenseFields = html`<label class="field">על מה<input name="description" required maxlength="80"></label>`;
+const ownerField = () => (solo() ? '' : html`<label class="field">של מי ההוצאה${ownerSelect('shared')}</label>`);
+const ownerValue = (data) => data.owner || String(S.people[0].id);
+
+function addTx() {
+  dialog(html`<h2>הוספת הוצאה</h2>${expenseFields}
+    <div class="grid2"><label class="field">סכום בשקלים<input name="amount" type="number" step="0.01" required dir="ltr"></label><label class="field">תאריך<input name="date" type="date" required value="${S.today}"></label></div>
+    <label class="field">קטגוריה${catSelect(null)}</label>${newCat}${ownerField()}${actions('הוספה')}`,
+  async (data) => {
+    await api('POST', '/transactions', { ...data, amount: Number(data.amount), categoryId: await categoryId(data), owner: ownerValue(data) });
+    toast('ההוצאה נוספה');
+  });
+}
+function addRecurring() {
+  dialog(html`<h2>הוצאה קבועה</h2>${expenseFields}
+    <div class="grid2"><label class="field">סכום בשקלים<input name="amount" type="number" step="0.01" required dir="ltr"></label><label class="field">יום בחודש<input name="day" type="number" min="1" max="31" required value="1" dir="ltr"></label></div>
+    <label class="field">החל מחודש<input name="start" type="month" required value="${S.today.slice(0, 7)}" placeholder="2026-01" pattern="\\d{4}-\\d{2}"></label>
+    <label class="field">קטגוריה${catSelect(null)}</label>${newCat}${ownerField()}${actions('הוספה')}`,
+  async (data) => {
+    await api('POST', '/recurring', { ...data, amount: Number(data.amount), day: Number(data.day), categoryId: await categoryId(data), owner: ownerValue(data) });
+    toast('ההוצאה הקבועה נוספה');
+  });
+}
+const credentialFields = (company) => S.companies[company].fields.map((f) => html`<label class="field">${f.label}<input name="${f.name}" required dir="ltr" type="${f.secret ? 'password' : 'text'}" autocomplete="off"></label>`);
+const safety = html`<p class="muted">הפרטים נשמרים מוצפנים בשרת שלכם, ומשמשים רק לכניסה לאתר של החברה כדי לקרוא עסקאות.</p>`;
+
+function connect() {
+  const groups = [['card', 'חברות אשראי'], ['bank', 'בנקים']];
+  dialog(html`<h2>חיבור חברה</h2>
+    <label class="field">חברה<select name="company" data-change="company">${groups.map(([kind, name]) => html`<optgroup label="${name}">${Object.entries(S.companies).filter(([, c]) => c.kind === kind).map(([id, c]) => html`<option value="${id}">${c.name}</option>`)}</optgroup>`)}</select></label>
+    ${!solo() && html`<label class="field">של מי החשבון${ownerSelect(String(S.people[0].id))}</label>`}
+    <div data-credentials style="display:grid;gap:14px">${credentialFields('max')}</div>${safety}${actions('חיבור וייבוא')}`,
+  async ({ company, owner, ...credentials }) => {
+    await api('POST', '/connections', { company, owner: owner || String(S.people[0].id), credentials });
+    toast('החיבור נשמר. הייבוא הראשון לוקח כמה דקות.');
+  });
+}
+
+/* ---------- אירועים ---------- */
+const find = (key, id) => S[key].find((x) => x.id === Number(id));
+function drill(change) {
+  beforeDrill ||= filter;
+  setFilter(change);
+  if (page() !== 'transactions') location.hash = 'transactions';
+}
+const allCats = () => [...S.categories.map((c) => c.id), 0];
+const mutate = async (method, path, body, message) => { await api(method, path, body); if (message) toast(message); await reload(); };
+
+const ACT = {
+  period: (id) => setFilter({ period: id }),
+  owner: (id) => setFilter({ owner: id }),
+  reset: () => setFilter(FRESH),
+  sort: (id) => { list.sort = id; render(); },
+  more: () => { list.limit += 200; render(); },
+  edit: (id) => editTx(find('transactions', id)),
+  add: addTx,
+  'add-recurring': addRecurring,
+  connect,
+  export: exportCsv,
+  'open-category': (id) => drill({ hidden: allCats().filter((c) => c !== Number(id)) }),
+  'month-category': (id) => drill({ ...FRESH, hidden: allCats().filter((c) => c !== Number(id)) }),
+  'open-month': (id) => drill({ period: 'custom', from: `${id}-01`, to: `${id}-${daysIn(id)}` }),
+  unsorted: () => drill({ ...FRESH, period: 'custom', from: S.transactions.at(-1).date, to: S.today, hidden: S.categories.map((c) => c.id) }),
+  sync: (id) => mutate('POST', `/connections/${id}/sync`, {}, 'הייבוא התחיל'),
+  credentials: (id) => {
+    const c = find('connections', id);
+    dialog(html`<h2>עדכון פרטים: ${S.companies[c.company].name}</h2>${credentialFields(c.company)}${safety}${actions('שמירה וייבוא')}`,
+      async (credentials) => { await api('PUT', `/connections/${id}/credentials`, { credentials }); toast('הפרטים עודכנו'); });
+  },
+  disconnect: (id) => confirmBox('לנתק את החיבור?', 'פרטי ההתחברות יימחקו והייבוא ייפסק. העסקאות שכבר יובאו יישארו.', 'ניתוק', () => api('DELETE', `/connections/${id}`)),
+  'delete-category': (id) => confirmBox(`למחוק את "${find('categories', id).name}"?`, 'העסקאות יחזרו לזיהוי האוטומטי, והכללים של הקטגוריה יימחקו.', 'מחיקה', () => api('DELETE', `/categories/${id}`)),
+  'delete-person': (id) => confirmBox(`להסיר את ${find('people', id).name}?`, 'הכרטיסים וההוצאות יעברו ל"משותף". אי אפשר לבטל.', 'הסרה', () => api('DELETE', `/people/${id}`)),
+  'delete-recurring': (id) => confirmBox('להפסיק את ההוצאה הקבועה?', 'חיובים שכבר נוספו יישארו.', 'הפסקה', () => api('DELETE', `/recurring/${id}`)),
+  'delete-rule': (id) => mutate('DELETE', `/rules/${id}`, null, 'הכלל נמחק'),
+  'delete-tx': (id, el) => { el.closest('dialog').close(); confirmBox('למחוק את ההוצאה?', 'אי אפשר לבטל את המחיקה.', 'מחיקה', () => api('DELETE', `/transactions/${id}`)); },
+  logout: async () => { await api('POST', '/logout'); location.reload(); },
+};
+const toggle = (arr, v, on) => (on ? [...new Set([...arr, v])] : arr.filter((x) => x !== v));
+const CHANGE = {
+  from: (el) => el.value && setFilter({ from: el.value, to: rangeOf(filter, S.today).to }),
+  to: (el) => el.value && setFilter({ to: el.value, from: rangeOf(filter, S.today).from }),
+  card: (el) => setFilter({ cards: toggle(filter.cards, Number(el.value), el.checked) }),
+  category: (el) => setFilter({ hidden: toggle(filter.hidden, Number(el.value), !el.checked) }),
+  'card-label': (el) => mutate('PATCH', `/cards/${el.dataset.id}`, { label: el.value }, 'נשמר'),
+  'card-owner': (el) => mutate('PATCH', `/cards/${el.dataset.id}`, { owner: el.value }, 'נשמר'),
+  'cat-color': (el) => mutate('PATCH', `/categories/${el.dataset.id}`, { color: el.value }),
+  'cat-name': (el) => mutate('PATCH', `/categories/${el.dataset.id}`, { name: el.value }, 'נשמר'),
+  'person-color': (el) => mutate('PATCH', `/people/${el.dataset.id}`, { color: el.value }),
+  'person-name': (el) => mutate('PATCH', `/people/${el.dataset.id}`, { name: el.value }, 'נשמר'),
+  company: (el) => { $('[data-credentials]', el.form).innerHTML = html`${credentialFields(el.value)}`; },
+  'pick-category': (el) => {
+    const box = $('[data-new-category]', el.form), on = el.value === 'new';
+    box.hidden = !on;
+    $('input', box).required = on;
+    if (on) $('input', box).focus();
+  },
+};
+const guard = async (fn) => { try { await fn(); } catch (e) { toast(e.message); if (S) await reload().catch(() => {}); } };
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (el) guard(() => ACT[el.dataset.act](el.dataset.id, el));
+  document.querySelectorAll('.pop[open]').forEach((p) => { if (!p.contains(e.target)) p.open = false; });
+});
+document.addEventListener('change', (e) => { const fn = CHANGE[e.target.dataset?.change]; if (fn) guard(() => fn(e.target)); });
+document.addEventListener('input', (e) => { if (e.target.id === 'search') { list.search = e.target.value; list.limit = 100; $('#tx-list').innerHTML = txList(); } });
+document.addEventListener('submit', (e) => {
+  const kind = e.target.dataset.form;
+  if (!kind) return;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  guard(() => mutate('POST', kind === 'person' ? '/people' : '/categories', data, 'נוסף'));
+});
+window.addEventListener('hashchange', () => {
+  if (beforeDrill && page() !== 'transactions') {
+    const back = beforeDrill;
+    beforeDrill = null;
+    setFilter(back);
+  } else render();
+  scrollTo(0, 0);
+});
+
+const tip = $('#tip');
+function showTip(el, x, y) {
+  tip.textContent = el.dataset.tip;
+  tip.hidden = false;
+  const b = tip.getBoundingClientRect();
+  tip.style.left = `${Math.min(Math.max(8, x - b.width / 2), innerWidth - b.width - 8)}px`;
+  tip.style.top = `${Math.max(8, y - b.height - 14)}px`;
+}
+document.addEventListener('pointermove', (e) => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el, e.clientX, e.clientY); else tip.hidden = true; });
+document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el?.matches(':focus-visible')) { const b = el.getBoundingClientRect(); showTip(el, b.x + b.width / 2, b.y + 40); } else tip.hidden = true; });
+
+let toastTimer;
+function toast(message) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
+}
+
+function exportCsv() {
+  // גרש בתחילת תא מונע מאקסל להריץ טקסט כנוסחה
+  const cell = (v) => { const s = String(v ?? ''); return `"${(typeof v === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`; };
+  const rows = [['תאריך', 'תיאור', 'סכום בשקלים', 'קטגוריה', 'של מי', 'אמצעי תשלום', 'הערה', 'נספר'],
+    ...matching().map((t) => [t.date, t.description, t.amount, cat(t.category_id).name, ownerName(t.owner), source(t), t.note, t.excluded ? 'לא' : 'כן'])];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([`\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv' }));
+  a.download = `expenses-${S.today}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- טעינה ---------- */
+function render() {
+  const open = $('.pop[open]')?.dataset.pop;
+  const current = page();
+  root.innerHTML = html`<header class="top"><div class="top-in"><span class="brand">הוצאות הבית</span>
+      <nav class="nav" aria-label="ראשי">${Object.entries(PAGES).map(([id, name]) => html`<a href="#${id}" ${id === current ? html`aria-current="page"` : ''}>${name}</a>`)}</nav></div></header>
+    ${S.demo && html`<div class="banner">הדגמה: כל הנתונים מומצאים, ושינויים נמחקים כשסוגרים את השרת.</div>`}
+    ${S.storageWarning && html`<div class="banner"><b>לא מחובר אחסון קבוע.</b> צריך להוסיף Volume ב-Railway, אחרת כל הנתונים יימחקו בפריסה הבאה.</div>`}
+    <main>${{ overview, analytics, transactions, settings }[current]()}</main>`;
+  document.title = `${PAGES[current]} · הוצאות הבית`;
+  if (open) { const p = $(`[data-pop=${open}]`); if (p) p.open = true; }
+  tip.hidden = true;
+}
+
+function gate(content, onSubmit) {
+  root.innerHTML = html`<div class="gate"><form>${content}<p class="error" role="alert" hidden></p></form></div>`;
+  $('form', root).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await onSubmit(new FormData(e.target)); await reload(); } catch (err) { Object.assign($('.gate .error'), { textContent: err.message, hidden: false }); }
+  });
+}
+const login = () => gate(html`<h1>הוצאות הבית</h1><label class="field">סיסמה<input name="password" type="password" autocomplete="current-password" required autofocus dir="ltr"></label><button class="btn primary">כניסה</button>`,
+  (data) => api('POST', '/login', { password: data.get('password') }));
+const setup = () => gate(html`<h1>מי בבית?</h1><p>לכל אדם יוצגו ההוצאות שלו, ולצידן ההוצאות המשותפות. לשימוש אישי ממלאים שם אחד.</p>
+    <label class="field">שם ראשון<input name="name" required autofocus maxlength="30"></label><label class="field">שם שני<input name="name" placeholder="לא חובה" maxlength="30"></label>
+    <button class="btn primary">התחלה</button><p class="muted">אפשר לשנות ולהוסיף אנשים בהגדרות.</p>`,
+  (data) => api('POST', '/setup', { people: data.getAll('name').map((s) => s.trim()).filter(Boolean) }));
+
+async function reload() {
+  clearTimeout(poll);
+  try {
+    S = await api('GET', '/state');
+  } catch (e) {
+    if (e.status === 401) return login();
+    throw e;
+  }
+  if (!S.people.length) return setup();
+  // קטגוריה, כרטיס או אדם שנמחקו לא נשארים בסינון
+  if (filter.owner !== 'all' && !owners().some((o) => o.id === filter.owner)) filter.owner = 'all';
+  filter.cards = filter.cards.filter((id) => id === 0 || find('cards', id));
+  filter.hidden = filter.hidden.filter((id) => id === 0 || find('categories', id));
+  render();
+  if (S.connections.some((c) => ['queued', 'syncing'].includes(c.status))) poll = setTimeout(pollStatus, 5000);
+}
+// לא מרעננים כשמישהו באמצע הקלדה
+const pollStatus = () => ($('dialog') || document.activeElement?.matches('input, select') ? (poll = setTimeout(pollStatus, 5000)) : reload().catch(() => { poll = setTimeout(pollStatus, 15000); }));
+
+reload().catch((e) => { root.innerHTML = html`<p class="boot">${e.message}</p>`; });
